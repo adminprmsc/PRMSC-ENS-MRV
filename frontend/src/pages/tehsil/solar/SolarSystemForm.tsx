@@ -147,8 +147,12 @@ const SolarSystemForm = () => {
     green_connection_date: "",
     meter_model: "",
     meter_serial_number: "",
+    /** "yes" | "no" — must be chosen explicitly in the Metering step. */
+    has_green_meter: "",
     remarks: "",
   });
+  const hasGreenMeter = formData.has_green_meter === "yes";
+  const noGreenMeter = formData.has_green_meter === "no";
   const [locationHasOtherSystems, setLocationHasOtherSystems] = useState(false);
 
   useEffect(() => {
@@ -245,8 +249,10 @@ const SolarSystemForm = () => {
         meter_model,
         meter_serial_number,
         green_connection_date,
+        has_green_meter: _hasGreenMeterChoice,
         ...rest
       } = formData;
+      void _hasGreenMeterChoice;
       await createSolarSystem({
         ...rest,
         meter_model: undefined,
@@ -254,11 +260,14 @@ const SolarSystemForm = () => {
         installation_location_other: undefined,
         installation_location,
         site_type: formData.site_type.trim() || null,
+        has_green_meter: hasGreenMeter,
+        // Stored on the site: decides "before green meter" vs green months.
+        green_connection_date: hasGreenMeter ? green_connection_date : undefined,
         current_meter: {
           meter_type: "solar",
-          meter_model,
-          meter_serial_number,
-          installation_date: green_connection_date,
+          meter_model: meter_model.trim(),
+          meter_serial_number: meter_serial_number.trim(),
+          installation_date: hasGreenMeter ? green_connection_date : undefined,
         },
       });
       setToast({ message: "Solar site registered.", type: "success" });
@@ -304,12 +313,15 @@ const SolarSystemForm = () => {
       "inverter_serial_number",
       "solar_connection_date",
     ],
-    3: [
-      "meter_model",
-      "meter_serial_number",
-      "electricity_connection_date",
-      "green_connection_date",
-    ],
+    3: hasGreenMeter
+      ? [
+          "has_green_meter",
+          "meter_model",
+          "meter_serial_number",
+          "electricity_connection_date",
+          "green_connection_date",
+        ]
+      : ["has_green_meter", "electricity_connection_date"],
   };
 
   const FIELD_LABELS: Record<keyof typeof formData, string> = {
@@ -331,6 +343,7 @@ const SolarSystemForm = () => {
     green_connection_date: "Green connection date",
     meter_model: "Meter model",
     meter_serial_number: "Meter serial",
+    has_green_meter: "Green meter installed? (Yes / No)",
     remarks: "Technical remarks",
   };
 
@@ -709,54 +722,119 @@ const SolarSystemForm = () => {
 
           {activeStep === 3 ? (
             <div className="space-y-5">
-              <FieldGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                <FormField label="Meter model" required>
-                  <Input
-                    name="meter_model"
-                    value={formData.meter_model}
-                    onChange={handleChange}
-                    className={inputClass}
-                    disabled={loading}
-                  />
-                </FormField>
-
-                <FormField label="Meter serial" required>
-                  <Input
-                    name="meter_serial_number"
-                    value={formData.meter_serial_number}
-                    onChange={handleChange}
-                    className={inputClass}
-                    disabled={loading}
-                  />
-                </FormField>
-
-                <FormField label="Electricity connection date" required>
-                  <Input
-                    type="date"
-                    name="electricity_connection_date"
-                    value={formData.electricity_connection_date}
-                    onChange={handleChange}
-                    className={inputClass}
-                    disabled={loading}
-                  />
-                </FormField>
-
-                <FormField
-                  label="Green connection date"
-                  required
-                  description='Months before this date are logged as "Before green meter" (units consumed only).'
+              <Field>
+                <FieldLabel>
+                  Is a green (net) meter installed at this site?
+                  <span className="text-destructive" aria-hidden>
+                    *
+                  </span>
+                </FieldLabel>
+                <div
+                  role="radiogroup"
+                  aria-label="Green meter installed"
+                  className="grid max-w-md grid-cols-2 overflow-hidden rounded-lg border"
                 >
-                  <Input
-                    type="date"
-                    max={getPakistanIsoDateString()}
-                    name="green_connection_date"
-                    value={formData.green_connection_date}
-                    onChange={handleChange}
-                    className={inputClass}
-                    disabled={loading}
-                  />
-                </FormField>
-              </FieldGroup>
+                  {(
+                    [
+                      { value: "yes", label: "Yes, green meter installed" },
+                      { value: "no", label: "No, not yet" },
+                    ] as const
+                  ).map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={formData.has_green_meter === o.value}
+                      disabled={loading}
+                      onClick={() =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          has_green_meter: o.value,
+                          // A site without a green meter has no green date.
+                          green_connection_date:
+                            o.value === "no" ? "" : prev.green_connection_date,
+                        }))
+                      }
+                      className={cn(
+                        "px-3 py-2.5 text-sm font-medium transition-colors [&:not(:first-child)]:border-l",
+                        formData.has_green_meter === o.value
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-background hover:bg-muted",
+                      )}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+                <FieldDescription>
+                  {noGreenMeter
+                    ? 'Monthly logs will be "Before green meter" (units consumed peak / off-peak) until you mark the green meter as installed from Edit site.'
+                    : hasGreenMeter
+                      ? "Green meter details are required."
+                      : "Choose No if the site is still on its old grid meter — you can mark the green meter installed later."}
+                </FieldDescription>
+              </Field>
+
+              {formData.has_green_meter ? (
+                <FieldGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                  <FormField
+                    label={hasGreenMeter ? "Green meter model" : "Existing meter model"}
+                    required={hasGreenMeter}
+                    {...(hasGreenMeter ? {} : { description: "Optional — the current grid meter." })}
+                  >
+                    <Input
+                      name="meter_model"
+                      value={formData.meter_model}
+                      onChange={handleChange}
+                      className={inputClass}
+                      disabled={loading}
+                    />
+                  </FormField>
+
+                  <FormField
+                    label={hasGreenMeter ? "Green meter serial" : "Existing meter serial"}
+                    required={hasGreenMeter}
+                    {...(hasGreenMeter ? {} : { description: "Optional — the current grid meter." })}
+                  >
+                    <Input
+                      name="meter_serial_number"
+                      value={formData.meter_serial_number}
+                      onChange={handleChange}
+                      className={inputClass}
+                      disabled={loading}
+                    />
+                  </FormField>
+
+                  <FormField label="Electricity connection date" required>
+                    <Input
+                      type="date"
+                      name="electricity_connection_date"
+                      value={formData.electricity_connection_date}
+                      onChange={handleChange}
+                      className={inputClass}
+                      disabled={loading}
+                    />
+                  </FormField>
+
+                  {hasGreenMeter ? (
+                    <FormField
+                      label="Green connection date"
+                      required
+                      description='Months before this date are logged as "Before green meter" (units consumed only).'
+                    >
+                      <Input
+                        type="date"
+                        max={getPakistanIsoDateString()}
+                        name="green_connection_date"
+                        value={formData.green_connection_date}
+                        onChange={handleChange}
+                        className={inputClass}
+                        disabled={loading}
+                      />
+                    </FormField>
+                  ) : null}
+                </FieldGroup>
+              ) : null}
 
               <FormField
                 label="Technical remarks"
@@ -803,11 +881,14 @@ const SolarSystemForm = () => {
               ) : (
                 <Button
                   type="button"
-                  onClick={() => void handleSubmit()}
+                  onClick={() => {
+                    if (validateStep(3)) void handleSubmit();
+                  }}
                   disabled={
                     loading ||
                     !formData.tehsil ||
-                    !formData.village
+                    !formData.village ||
+                    !formData.has_green_meter
                   }
                   className="gap-2"
                 >

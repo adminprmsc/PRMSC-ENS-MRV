@@ -46,26 +46,35 @@ maybe('solar meter-phase rules — frontend parity', () => {
   for (let y = 2023; y <= 2027; y++)
     for (let m = 1; m <= 12; m++) periods.push({ year: y, month: m });
 
-  it('phaseWindow agrees for every date × month combination', () => {
-    for (const g of greenDates) {
-      for (const p of periods) {
-        const a = server.phaseWindow(g, p);
-        const b = client.phaseWindow(g, p);
-        expect({
-          g,
-          p,
-          allowed: [...b.allowed].sort(),
-          def: b.defaultPhase,
-          reason: b.reason,
-        }).toEqual({
-          g,
-          p,
-          allowed: [...a.allowed].sort(),
-          def: a.defaultPhase,
-          reason: a.reason,
-        });
+  it('phaseWindow agrees for every date × month × green-meter flag', () => {
+    const flags: Array<boolean | null | undefined> = [
+      undefined,
+      null,
+      true,
+      false,
+    ];
+    for (const has of flags)
+      for (const g of greenDates) {
+        for (const p of periods) {
+          const a = server.phaseWindow(g, p, { hasGreenMeter: has });
+          const b = client.phaseWindow(g, p, { hasGreenMeter: has });
+          expect({
+            has,
+            g,
+            p,
+            allowed: [...b.allowed].sort(),
+            def: b.defaultPhase,
+            reason: b.reason,
+          }).toEqual({
+            has,
+            g,
+            p,
+            allowed: [...a.allowed].sort(),
+            def: a.defaultPhase,
+            reason: a.reason,
+          });
+        }
       }
-    }
   });
 
   it('shares limits and Pakistan month rollover', () => {

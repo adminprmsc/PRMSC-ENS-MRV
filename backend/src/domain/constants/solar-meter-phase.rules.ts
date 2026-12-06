@@ -14,6 +14,8 @@
  *   month == month(G)  → either (the bill straddles the switch-over)
  *   month >  month(G)  → green only
  *   G unknown          → either (legacy sites); UI asks to record G.
+ *   site has NO green meter (has_green_meter = false) → pre_green only,
+ *                        whatever G says, until the meter is installed.
  *
  * Every rule here is pure so it is unit-tested and mirrored on the frontend
  * (frontend/src/lib/solarMeterPhase.ts).
@@ -58,6 +60,7 @@ export function yearMonthOf(
 }
 
 export type PhaseWindowReason =
+  | 'no_green_meter'
   | 'no_green_meter_date'
   | 'before_green_meter'
   | 'green_meter_month'
@@ -70,10 +73,24 @@ export type PhaseWindow = {
   reason: PhaseWindowReason;
 };
 
+/** Site-level green meter facts that shape the allowed log phases. */
+export type GreenMeterOpts = {
+  /** false = no green meter installed yet; undefined/true = has one (legacy default). */
+  hasGreenMeter?: boolean | null;
+};
+
 export function phaseWindow(
   greenMeterDate: Date | string | null | undefined,
   period: YearMonth,
+  opts: GreenMeterOpts = {},
 ): PhaseWindow {
+  if (opts.hasGreenMeter === false) {
+    return {
+      allowed: [METER_PHASE_PRE_GREEN],
+      defaultPhase: METER_PHASE_PRE_GREEN,
+      reason: 'no_green_meter',
+    };
+  }
   const g = yearMonthOf(greenMeterDate);
   if (!g) {
     return {
@@ -242,9 +259,15 @@ export type NormalizedSolarLog =
  */
 export function normalizeSolarLog(
   payload: Record<string, unknown>,
-  ctx: { greenMeterDate: Date | string | null | undefined; period: YearMonth },
+  ctx: {
+    greenMeterDate: Date | string | null | undefined;
+    period: YearMonth;
+    hasGreenMeter?: boolean | null;
+  },
 ): NormalizedSolarLog {
-  const window = phaseWindow(ctx.greenMeterDate, ctx.period);
+  const window = phaseWindow(ctx.greenMeterDate, ctx.period, {
+    hasGreenMeter: ctx.hasGreenMeter,
+  });
   const rawPhase = payload.meter_phase;
   let phase: MeterPhase;
   if (rawPhase === undefined || rawPhase === null || rawPhase === '') {
@@ -279,6 +302,13 @@ export function normalizeSolarLog(
     return { ok: false, error: 'meter_phase must be "green" or "pre_green"' };
   }
 
+  if (!window.allowed.includes(phase) && window.reason === 'no_green_meter') {
+    return {
+      ok: false,
+      error:
+        'This site has no green meter yet — only "before green meter" logs (units consumed peak / off-peak) are allowed. Mark the green meter as installed on the site first.',
+    };
+  }
   if (!window.allowed.includes(phase)) {
     const g = yearMonthOf(ctx.greenMeterDate);
     const when = g ? formatYearMonth(g) : '';
@@ -407,8 +437,11 @@ export function normalizeSolarLog(
 export function phaseConflicts(
   greenMeterDate: Date | string | null | undefined,
   logs: Array<YearMonth & { phase: MeterPhase }>,
+  opts: GreenMeterOpts = {},
 ): Array<YearMonth & { phase: MeterPhase }> {
   return logs
-    .filter((l) => !phaseWindow(greenMeterDate, l).allowed.includes(l.phase))
+    .filter(
+      (l) => !phaseWindow(greenMeterDate, l, opts).allowed.includes(l.phase),
+    )
     .sort((a, b) => ymIndex(a) - ymIndex(b));
 }

@@ -269,11 +269,17 @@ export default function SolarMonthlyLogEditPage() {
 
   const phaseWin = useMemo(
     () =>
-      phaseWindow(record?.green_meter_connection_date ?? null, {
-        year: record?.year ?? 0,
-        month: record?.month ?? 1,
-      }),
-    [record?.green_meter_connection_date, record?.year, record?.month],
+      phaseWindow(
+        record?.green_meter_connection_date ?? null,
+        { year: record?.year ?? 0, month: record?.month ?? 1 },
+        { hasGreenMeter: record?.has_green_meter },
+      ),
+    [
+      record?.green_meter_connection_date,
+      record?.has_green_meter,
+      record?.year,
+      record?.month,
+    ],
   );
 
   const save = async () => {

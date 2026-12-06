@@ -84,6 +84,8 @@ export type SolarSystemRow = {
   meter_model?: string | null;
   meter_serial_number?: string | null;
   green_meter_connection_date?: string | null;
+  /** false = green meter not installed yet ("before green meter" logs only). */
+  has_green_meter?: boolean;
   current_meter?: SystemMeter | null;
   meters?: SystemMeter[] | null;
   remarks?: string | null;
@@ -141,4 +143,5 @@ export type SolarMonthlySupplyRecordDetail = SolarMonthlySupplyListItem & {
   village: string;
   settlement?: string | null;
   green_meter_connection_date?: string | null;
+  has_green_meter?: boolean;
 };

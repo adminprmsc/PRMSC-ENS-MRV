@@ -186,7 +186,11 @@ export default function SolarSiteViewPage() {
                 />
                 <DetailRow
                   label="Green meter connected"
-                  value={kv(site.green_meter_connection_date ?? site.green_connection_date)}
+                  value={
+                    site.has_green_meter === false
+                      ? "Not installed yet"
+                      : kv(site.green_meter_connection_date ?? site.green_connection_date)
+                  }
                 />
                 <DetailRow label="Meter model" value={kv(site.meter_model)} />
                 <DetailRow label="Meter serial" value={kv(site.meter_serial_number)} />
@@ -198,6 +202,7 @@ export default function SolarSiteViewPage() {
             logs={logs}
             loading={logsLoading}
             greenMeterDate={site.green_meter_connection_date ?? site.green_connection_date}
+            hasGreenMeter={site.has_green_meter}
           />
         </div>
       ) : (

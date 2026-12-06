@@ -35,6 +35,13 @@ describe('release notes catalog', () => {
     }
   });
 
+  it('ids fit notifications.entity_id (varchar 36) so the bell notification is saved', () => {
+    const tooLong = RELEASE_NOTES.filter((n) => n.id.length > 36).map(
+      (n) => n.id,
+    );
+    expect(tooLong).toEqual([]);
+  });
+
   it('announces for 30 days from go-live (Pakistan time)', () => {
     const n = note({ date: '2026-11-26' });
     expect(isAnnounced(n, new Date('2026-11-25T18:59:00Z'))).toBe(false); // 23:59 PKT on 25th

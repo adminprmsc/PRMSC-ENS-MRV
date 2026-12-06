@@ -41,6 +41,93 @@ export const DEFAULT_ANNOUNCE_DAYS = 30;
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    id: '2026-12-solar-no-green-meter',
+    version: '2026.12.2',
+    date: '2026-12-06',
+    title: 'Solar: register sites that don’t have a green meter yet',
+    category: 'feature',
+    audiences: [ADMIN, SUPER_ADMIN],
+    summary:
+      'A solar site can now be registered before its green (net) meter is installed. Its monthly logs are "Before green meter" (units consumed) until you mark the green meter as installed.',
+    highlights: [
+      'Solar site registration asks "Is a green meter installed?" — answer No and the green meter date, model and serial are not required.',
+      'Sites without a green meter accept only "Before green meter" monthly logs (units consumed peak / off-peak).',
+      'Edit site → "Mark green meter as installed" switches the site to green from its connection date; the old meter stays in Meter history.',
+      'A connection date that contradicts months already logged is refused, and the months are listed.',
+      'Solar sites list, site page and HQ analysis show "No green meter yet" / "Not installed yet".',
+      'Fix: sites registered from the web form now keep their green meter connection date.',
+    ],
+    training: [
+      {
+        title: 'Register a site without a green meter (Tehsil Manager)',
+        steps: [
+          'Go to Solar → Solar sites → Register site.',
+          'Fill Location and PV assets as usual.',
+          'In Metering, choose "No, not yet". Enter the electricity connection date; the existing meter model / serial are optional.',
+          'Complete registration. Log monthly bills as "Before green meter" (units consumed peak and off-peak).',
+        ],
+      },
+      {
+        title: 'Mark the green meter as installed later (Tehsil Manager)',
+        steps: [
+          'Open Solar sites, find the site (badge "No green meter yet") and click Edit.',
+          'Under Metering Information click "Mark green meter as installed".',
+          'Enter the green meter model, serial and connection date, then Save.',
+          'If you already logged months after that date as "Before green meter", the save is refused and those months are listed — fix them or pick the correct date.',
+          'From the month after the connection date, log green meter bills (import / export / net). The connection month itself can use either type.',
+        ],
+      },
+      {
+        title: 'Undo a mistaken status (Tehsil Manager)',
+        steps: [
+          'On Edit site click "Site has no green meter yet?" and Save.',
+          'This is refused while any green meter log exists — delete those logs first.',
+        ],
+      },
+    ],
+    numbersChange: [
+      'Sites without a green meter add to "Before green meter" consumption only — never to export, import or net totals.',
+      'Sites whose green meter date was lost at registration get it back from their meter record (only where it agrees with every logged month), so their logs are now held to that date.',
+    ],
+    links: {
+      [ADMIN]: { label: 'Open Solar sites', path: '/tehsil/solar-sites' },
+      [SUPER_ADMIN]: { label: 'Open Solar analysis', path: '/hq/solar' },
+    },
+  },
+  {
+    id: '2026-12-water-accepted-only-analysis',
+    version: '2026.12.1',
+    date: '2026-12-06',
+    title: 'Water analysis counts accepted logs by default',
+    category: 'enhancement',
+    audiences: [SUPER_ADMIN],
+    summary:
+      'Water analysis and the water supplied / pump-hours charts now count only logs a tehsil manager has accepted. A "Review status" switch adds logs still waiting for review. Rejected logs never count.',
+    highlights: [
+      'New "Review status" switch on Water analysis: Accepted only (default) / Include pending review.',
+      'Explore (system detail) has a "Show" filter — Accepted, Pending review, Rejected, Reverted, All — with a status badge on every log.',
+      'Sites Progress shows Accepted, Pending, Rejected and Deleted log counts per water system.',
+      'Change history is paginated.',
+    ],
+    training: [
+      {
+        title: 'Compare accepted and pending data (Manager Operations)',
+        steps: [
+          'Open Analysis → Water analysis.',
+          'Use "Review status" at the top. Accepted only matches what Explore shows.',
+          'Switch to "Include pending review" to see totals including logs not yet reviewed; Explore opens on All from there.',
+        ],
+      },
+    ],
+    numbersChange: [
+      'Water totals drop by the volume of logs still pending review. Clear the review queue, or switch on "Include pending review", to see them.',
+      'No logs were changed — only which ones are counted.',
+    ],
+    links: {
+      [SUPER_ADMIN]: { label: 'Open Water analysis', path: '/hq/water' },
+    },
+  },
+  {
     id: '2026-11-water-bulk-meter-source',
     version: '2026.11.3',
     date: '2026-11-26',

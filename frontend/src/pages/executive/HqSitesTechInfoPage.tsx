@@ -424,7 +424,14 @@ function SolarSiteCard({
             <div className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-4">
               <SpecItem label="Meter model" value={val(s.meter_model)} />
               <SpecItem label="Meter serial" value={val(s.meter_serial_number)} />
-              <SpecItem label="Green meter connected" value={fmtDate(s.green_meter_connection_date)} />
+              <SpecItem
+                label="Green meter connected"
+                value={
+                  s.has_green_meter === false
+                    ? "Not installed yet"
+                    : fmtDate(s.green_meter_connection_date)
+                }
+              />
             </div>
           </div>
 

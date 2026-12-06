@@ -91,9 +91,12 @@ describe('parseModerationListLimit', () => {
 });
 
 describe('parseModerationListOffset', () => {
-  it.each([undefined, '', 'abc', '-5', null, {}])('defaults to 0 for %p', (v) => {
-    expect(parseModerationListOffset(v)).toBe(0);
-  });
+  it.each([undefined, '', 'abc', '-5', null, {}])(
+    'defaults to 0 for %p',
+    (v) => {
+      expect(parseModerationListOffset(v)).toBe(0);
+    },
+  );
   it('accepts a normal value', () => {
     expect(parseModerationListOffset('50')).toBe(50);
   });

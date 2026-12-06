@@ -210,6 +210,14 @@ export default function SolarSites() {
                     </TableCell>
                     <TableCell>
                       <SolarSiteTypeBadge value={s.site_type ?? null} />
+                      {s.has_green_meter === false ? (
+                        <Badge
+                          variant="outline"
+                          className="mt-1 border-amber-300 bg-amber-50 text-[10px] font-normal text-amber-900"
+                        >
+                          No green meter yet
+                        </Badge>
+                      ) : null}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">

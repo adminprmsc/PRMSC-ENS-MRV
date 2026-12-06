@@ -43,6 +43,7 @@ export type PhaseWindow = {
   allowed: MeterPhase[];
   defaultPhase: MeterPhase;
   reason:
+    | "no_green_meter"
     | "no_green_meter_date"
     | "before_green_meter"
     | "green_meter_month"
@@ -50,10 +51,25 @@ export type PhaseWindow = {
   greenMeter: YearMonth | null;
 };
 
+/** Site facts that shape the allowed phases (mirrors the server's GreenMeterOpts). */
+export type GreenMeterOpts = {
+  /** false = no green meter installed yet → "before green meter" logs only. */
+  hasGreenMeter?: boolean | null | undefined;
+};
+
 export function phaseWindow(
   greenMeterDate: string | null | undefined,
   period: YearMonth,
+  opts: GreenMeterOpts = {},
 ): PhaseWindow {
+  if (opts.hasGreenMeter === false) {
+    return {
+      allowed: ["pre_green"],
+      defaultPhase: "pre_green",
+      reason: "no_green_meter",
+      greenMeter: null,
+    };
+  }
   const g = yearMonthOf(greenMeterDate);
   if (!g) {
     return {
@@ -81,6 +97,8 @@ export function phaseWindowHint(w: PhaseWindow): string {
       return `Green meter connected ${g} — this month is before it, so only units consumed are recorded.`;
     case "after_green_meter":
       return `Green meter connected ${g} — this month uses the green meter (import / export / net).`;
+    case "no_green_meter":
+      return "This site has no green meter yet — only units consumed (peak / off-peak) are recorded. Mark the green meter as installed on the site once it is fitted.";
     case "green_meter_month":
       return `Green meter connected during ${g} — choose which bill this month's figures come from.`;
     default:

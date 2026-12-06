@@ -126,6 +126,13 @@ export class SolarSystem {
   })
   meterSerialNumber!: string | null;
 
+  /**
+   * false = green (net) meter not installed yet: monthly logs are
+   * "before green meter" only and no green meter date is stored.
+   */
+  @Column({ name: 'has_green_meter', type: 'boolean', default: true })
+  hasGreenMeter!: boolean;
+
   @Column({
     name: 'green_meter_connection_date',
     type: 'date',

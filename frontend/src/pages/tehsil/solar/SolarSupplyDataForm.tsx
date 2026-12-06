@@ -85,6 +85,8 @@ type RegisteredSolarSystem = {
   solar_panel_capacity?: number | null;
   /** YYYY-MM-DD; decides which months are "before green meter". */
   green_meter_connection_date?: string | null;
+  /** false = no green meter yet → "before green meter" logs only. */
+  has_green_meter?: boolean;
 };
 
 function FormField({
@@ -531,6 +533,7 @@ const SolarSupplyDataForm = () => {
           village?: string;
           settlement?: string;
           green_meter_connection_date?: string | null;
+          has_green_meter?: boolean;
           year?: number;
           month?: number;
           export_off_peak?: number | string | null;
@@ -562,6 +565,7 @@ const SolarSupplyDataForm = () => {
           settlement: (rec.settlement ?? "").trim() || undefined,
           solar_panel_capacity: null,
           green_meter_connection_date: rec.green_meter_connection_date ?? null,
+          has_green_meter: rec.has_green_meter !== false,
         });
         applyRecordPayload(rec, recordIdFromPath);
       } catch (e: unknown) {
@@ -812,11 +816,17 @@ const SolarSupplyDataForm = () => {
   /** Which log types this site + month allows (green meter date rules). */
   const phaseWin = useMemo(
     () =>
-      phaseWindow(selectedSystem?.green_meter_connection_date ?? null, {
-        year,
-        month,
-      }),
-    [selectedSystem?.green_meter_connection_date, year, month],
+      phaseWindow(
+        selectedSystem?.green_meter_connection_date ?? null,
+        { year, month },
+        { hasGreenMeter: selectedSystem?.has_green_meter },
+      ),
+    [
+      selectedSystem?.green_meter_connection_date,
+      selectedSystem?.has_green_meter,
+      year,
+      month,
+    ],
   );
   // Keep the selected type valid when the site or period changes.
   useEffect(() => {

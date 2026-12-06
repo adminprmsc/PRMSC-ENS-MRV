@@ -1647,7 +1647,7 @@ export class TubewellOperatorService {
                 logDate: logD,
                 pumpEndTime: endTime,
                 pumpStartTime: startTime,
-              } as WaterEnergyLoggingDaily,
+              },
               undefined,
               meterEnd,
               meterStart,

@@ -50,7 +50,9 @@ export type WaterReviewScope = 'accepted' | 'all';
 const ACCEPTED_LOG_STATUSES = ['accepted', 'approved', 'verified'] as const;
 
 export function parseWaterReviewScope(raw: unknown): WaterReviewScope {
-  return String(raw ?? '').trim().toLowerCase() === 'all' ? 'all' : 'accepted';
+  return typeof raw === 'string' && raw.trim().toLowerCase() === 'all'
+    ? 'all'
+    : 'accepted';
 }
 
 const EMPTY_STATUS_COUNTS: WaterLogStatusCounts = {
@@ -1330,6 +1332,7 @@ export class DashboardService {
         "TO_CHAR(ss.green_meter_connection_date, 'YYYY-MM-DD')",
         'green_meter_connection_date',
       )
+      .addSelect('ss.has_green_meter', 'has_green_meter')
       .groupBy('ss.id')
       .addGroupBy('ss.unique_identifier')
       .addGroupBy('ss.tehsil')
@@ -1340,6 +1343,7 @@ export class DashboardService {
       .addGroupBy('ss.bill_reference_number')
       .addGroupBy('ss.solar_connection_date')
       .addGroupBy('ss.green_meter_connection_date')
+      .addGroupBy('ss.has_green_meter')
       .orderBy('ss.tehsil')
       .addOrderBy('ss.village')
       .addOrderBy('ss.unique_identifier');
@@ -1410,6 +1414,7 @@ export class DashboardService {
         avg_net_kwh_per_month: mLogged > 0 ? netTotal / mLogged : null,
         green_meter_connection_date:
           (r.green_meter_connection_date as string | null) ?? null,
+        has_green_meter: r.has_green_meter !== false,
         // Before-green-meter baseline (units consumed, nothing exported).
         pre_green_months_logged: preMonths,
         pre_green_consumed_kwh: preTotal,

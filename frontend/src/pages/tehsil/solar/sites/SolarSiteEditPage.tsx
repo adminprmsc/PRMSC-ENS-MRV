@@ -94,6 +94,11 @@ export default function SolarSiteEditPage() {
   const [meterHistory, setMeterHistory] = useState<SystemMeter[]>([]);
   const [meterUpdateMode, setMeterUpdateMode] =
     useState<MeterUpdateMode>("update_current");
+  /** Green meter status as saved, and as being edited. */
+  const [savedHasGreenMeter, setSavedHasGreenMeter] = useState(true);
+  const [hasGreenMeter, setHasGreenMeter] = useState(true);
+  const activating = !savedHasGreenMeter && hasGreenMeter;
+  const deactivating = savedHasGreenMeter && !hasGreenMeter;
 
   const [formData, setFormData] = useState({
     settlement: "",
@@ -139,6 +144,10 @@ export default function SolarSiteEditPage() {
       const s = (await getSolarSystem(id)) as SolarSystemRow;
       const activeMeter = s.current_meter ?? null;
       setSite(s);
+      const siteHasGreen = s.has_green_meter !== false;
+      setSavedHasGreenMeter(siteHasGreen);
+      setHasGreenMeter(siteHasGreen);
+      setMeterUpdateMode("update_current");
       setMeterHistory(Array.isArray(s.meters) ? s.meters : []);
       setMonthlyLogCount(
         typeof s.monthly_log_count === "number" ? s.monthly_log_count : 0,
@@ -213,13 +222,35 @@ export default function SolarSiteEditPage() {
       formData.solar_panel_capacity.trim() &&
       formData.inverter_capacity.trim() &&
       formData.inverter_serial_number.trim() &&
-      formData.meter_model.trim() &&
-      formData.meter_serial_number.trim() &&
       formData.solar_connection_date.trim() &&
       formData.electricity_connection_date.trim() &&
-      formData.green_connection_date.trim()
+      // Green meter details are required only for a green meter site.
+      (!hasGreenMeter ||
+        (formData.meter_model.trim() &&
+          formData.meter_serial_number.trim() &&
+          formData.green_connection_date.trim()))
     );
-  }, [formData, isResolved]);
+  }, [formData, isResolved, hasGreenMeter]);
+
+  const startActivation = () => {
+    setHasGreenMeter(true);
+    // A newly fitted green meter is a different physical meter: keep the old
+    // grid meter in history and enter the new one's details.
+    if (site?.current_meter) {
+      setMeterUpdateMode("switch_new");
+      setFormData((prev) => ({
+        ...prev,
+        meter_model: "",
+        meter_serial_number: "",
+        green_connection_date: "",
+      }));
+    }
+  };
+
+  const cancelStatusChange = () => {
+    lastLoadedId.current = "";
+    void load();
+  };
 
   const onChange =
     (field: keyof typeof formData) =>
@@ -251,15 +282,29 @@ export default function SolarSiteEditPage() {
         installation_location,
         installation_location_other: undefined,
         site_type: formData.site_type.trim() || null,
+        has_green_meter: hasGreenMeter,
+        // Only a green meter site carries a green meter date.
+        green_connection_date: hasGreenMeter
+          ? formData.green_connection_date
+          : undefined,
         current_meter: {
           meter_type: "solar",
           meter_model: formData.meter_model,
           meter_serial_number: formData.meter_serial_number,
-          installation_date: formData.green_connection_date,
+          installation_date: hasGreenMeter
+            ? formData.green_connection_date
+            : undefined,
           update_mode: meterUpdateMode,
         },
       });
-      setToast({ message: "✅ Solar site updated!", type: "success" });
+      setToast({
+        message: activating
+          ? "✅ Green meter marked as installed."
+          : deactivating
+            ? "✅ Site marked as having no green meter."
+            : "✅ Solar site updated!",
+        type: "success",
+      });
       setTimeout(() => navigate(tehsilRoutes.solarSites), 900);
     } catch (e: unknown) {
       setToast({
@@ -666,6 +711,75 @@ export default function SolarSiteEditPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                  <div
+                    className={
+                      hasGreenMeter
+                        ? "rounded-xl border border-emerald-200 bg-emerald-50/60 p-4"
+                        : "rounded-xl border border-amber-200 bg-amber-50/70 p-4"
+                    }
+                  >
+                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                      <div className="space-y-1">
+                        <p className="flex items-center gap-2 text-sm font-semibold">
+                          Green meter
+                          <Badge
+                            variant="outline"
+                            className={
+                              hasGreenMeter
+                                ? "border-emerald-300 bg-white text-emerald-800"
+                                : "border-amber-300 bg-white text-amber-900"
+                            }
+                          >
+                            {hasGreenMeter ? "Installed" : "Not installed"}
+                          </Badge>
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {activating
+                            ? "Enter the new green meter's model, serial and connection date, then Save. The old meter stays in Meter history. Months before the connection date stay \"Before green meter\"; it can't be later than a month you've already logged as before green meter."
+                            : deactivating
+                              ? "On Save the green meter date is cleared and only \"Before green meter\" logs are accepted. This is refused while any green meter log exists — delete those first."
+                              : hasGreenMeter
+                                ? "Monthly logs follow the green meter connection date below."
+                                : "This site has no green meter yet, so monthly logs are \"Before green meter\" only (units consumed peak / off-peak)."}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap gap-2">
+                        {!savedHasGreenMeter && !activating ? (
+                          <Button
+                            type="button"
+                            onClick={startActivation}
+                            disabled={saving || deleting || !isResolved}
+                          >
+                            Mark green meter as installed
+                          </Button>
+                        ) : null}
+                        {savedHasGreenMeter && !deactivating ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="text-xs text-muted-foreground"
+                            onClick={() => setHasGreenMeter(false)}
+                            disabled={saving || deleting || !isResolved}
+                          >
+                            Site has no green meter yet?
+                          </Button>
+                        ) : null}
+                        {activating || deactivating ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={cancelStatusChange}
+                            disabled={saving || deleting}
+                          >
+                            Cancel
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
                     <div className="flex items-start gap-3">
                       <div className="mt-0.5 rounded-full bg-white p-1.5 text-primary shadow-sm">
@@ -732,7 +846,9 @@ export default function SolarSiteEditPage() {
 
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Meter model</Label>
+                      <Label>
+                        {hasGreenMeter ? "Meter model" : "Existing meter model (optional)"}
+                      </Label>
                       <Input
                         value={formData.meter_model}
                         onChange={onChange("meter_model")}
@@ -740,13 +856,16 @@ export default function SolarSiteEditPage() {
                       />
                     </div>
                     <div className="space-y-2">
-                      <Label>Meter serial</Label>
+                      <Label>
+                        {hasGreenMeter ? "Meter serial" : "Existing meter serial (optional)"}
+                      </Label>
                       <Input
                         value={formData.meter_serial_number}
                         onChange={onChange("meter_serial_number")}
                         disabled={saving || deleting || !isResolved}
                       />
                     </div>
+                    {hasGreenMeter ? (
                     <div className="space-y-2">
                       <Label>Green Meter connection date</Label>
                       <Input
@@ -761,6 +880,7 @@ export default function SolarSiteEditPage() {
                         months already logged.
                       </p>
                     </div>
+                    ) : null}
                   </div>
 
                   <Card className="border-dashed bg-white">

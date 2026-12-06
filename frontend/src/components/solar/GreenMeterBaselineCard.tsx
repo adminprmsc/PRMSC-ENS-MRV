@@ -42,11 +42,14 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 export function GreenMeterBaselineCard({
   logs,
   greenMeterDate,
+  hasGreenMeter,
   loading,
   className,
 }: {
   logs: PhaseLogLike[];
   greenMeterDate: string | null | undefined;
+  /** false = site has no green meter yet. */
+  hasGreenMeter?: boolean | undefined;
   loading?: boolean;
   className?: string;
 }) {
@@ -64,9 +67,11 @@ export function GreenMeterBaselineCard({
           Green meter & baseline
         </CardTitle>
         <CardDescription>
-          {g
-            ? `Green meter connected ${formatYearMonth(g)}. Months before it are logged as units consumed only.`
-            : "No green meter connection date recorded for this site."}
+          {hasGreenMeter === false
+            ? "No green meter installed yet — every month is logged as units consumed only. Mark the green meter as installed from Edit site once it is fitted."
+            : g
+              ? `Green meter connected ${formatYearMonth(g)}. Months before it are logged as units consumed only.`
+              : "No green meter connection date recorded for this site."}
         </CardDescription>
       </CardHeader>
       <CardContent className="pt-4">

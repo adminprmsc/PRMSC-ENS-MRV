@@ -831,7 +831,10 @@ export function solarSystemDetailFields(row: SolarSystemDetailRow) {
     },
     {
       label: "Green meter connected",
-      value: row.green_meter_connection_date ?? "N/A",
+      value:
+        row.has_green_meter === false
+          ? "Not installed yet"
+          : (row.green_meter_connection_date ?? "N/A"),
     },
     ...(Number(row.pre_green_months_logged ?? 0) > 0
       ? [

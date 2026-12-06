@@ -90,6 +90,8 @@ export type SolarSystemDetailRow = {
   avg_net_kwh_per_month?: number | null;
   /** YYYY-MM-DD; months before it are "before green meter" logs. */
   green_meter_connection_date?: string | null;
+  /** false = site has no green meter yet. */
+  has_green_meter?: boolean;
   /** Before green meter baseline (units consumed, nothing exported). */
   pre_green_months_logged?: number | null;
   pre_green_consumed_kwh?: number | null;

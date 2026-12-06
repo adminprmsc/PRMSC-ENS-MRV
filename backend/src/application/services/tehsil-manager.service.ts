@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, In, Repository } from 'typeorm';
 import { v4 as uuidv4 } from 'uuid';
@@ -13,13 +13,18 @@ import {
   METER_PHASE_PRE_GREEN,
   formatYearMonth,
   normalizeSolarLog,
-  phaseConflicts,
   pakistanYearMonth,
   validateLogPeriod,
   type MeterPhase,
   type SolarLogFields,
   type YearMonth,
 } from '../../domain/constants/solar-meter-phase.rules';
+import {
+  futureGreenMeterDateError,
+  parseHasGreenMeter,
+  planGreenMeterUpdate,
+  resolveGreenMeterOnCreate,
+} from '../../domain/constants/solar-green-meter.rules';
 import {
   normalizeSolarSiteType,
   SOLAR_SITE_TYPES,
@@ -88,6 +93,8 @@ export type ServiceResult<T = Record<string, unknown>> = {
 
 @Injectable()
 export class TehsilManagerService {
+  private readonly logger = new Logger(TehsilManagerService.name);
+
   constructor(
     @InjectRepository(WaterSystem)
     private readonly waterSystemRepo: Repository<WaterSystem>,
@@ -294,6 +301,7 @@ export class TehsilManagerService {
     const n = normalizeSolarLog(payload, {
       greenMeterDate: system.greenMeterConnectionDate,
       period,
+      hasGreenMeter: system.hasGreenMeter,
     });
     if (!n.ok) return { ok: false, message: n.error };
     return { ok: true, period, phase: n.phase, fields: n.fields };
@@ -560,14 +568,7 @@ export class TehsilManagerService {
 
   /** Green meter dates can't be in the future (Pakistan calendar day). */
   private futureGreenMeterDateError(d: Date | null): string | null {
-    if (!d) return null;
-    const pkToday = new Date(Date.now() + 5 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10);
-    const iso = d.toISOString().slice(0, 10);
-    return iso > pkToday
-      ? `Green meter connection date (${iso}) cannot be in the future`
-      : null;
+    return futureGreenMeterDateError(d);
   }
 
   private applySolarFields(
@@ -1498,10 +1499,27 @@ export class TehsilManagerService {
         data.green_connection_date || data.green_meter_connection_date,
       ),
     );
-    const greenFutureErr = this.futureGreenMeterDateError(greenConnectionDate);
-    if (greenFutureErr) {
-      return { statusCode: 400, body: { message: greenFutureErr } };
-    }
+    const flag = parseHasGreenMeter(data.has_green_meter);
+    if (!flag.ok) return { statusCode: 400, body: { message: flag.error } };
+    // The form sends the green meter date as the meter's installation date
+    // too; validate against what will actually be stored.
+    const meterPayload = this.currentMeterPayload(data, MeterType.SOLAR, {
+      installation_date: greenConnectionDate,
+    });
+    const green = resolveGreenMeterOnCreate({
+      hasGreenMeter: flag.value,
+      // Older form builds sent the green date only as the meter's
+      // installation date; take it from there unless there is no green meter.
+      greenDate:
+        greenConnectionDate ??
+        (flag.value !== false
+          ? ((meterPayload.installation_date as Date | null) ?? null)
+          : null),
+      meterModel: meterPayload.meter_model as string | null,
+      meterSerial: meterPayload.meter_serial_number as string | null,
+    });
+    if (!green.ok) return { statusCode: 400, body: { message: green.error } };
+    const greenDate = green.value.greenDate;
 
     let uniqueId = data.unique_identifier as string | undefined;
     if (!uniqueId) {
@@ -1524,27 +1542,36 @@ export class TehsilManagerService {
       inverterSerialNumber: data.inverter_serial_number as string,
       solarConnectionDate,
       electricityConnectionDate,
-      greenConnectionDate,
+      greenConnectionDate: greenDate,
       installationDate: solarConnectionDate,
-      greenMeterConnectionDate: greenConnectionDate,
+      greenMeterConnectionDate: greenDate,
+      hasGreenMeter: green.value.hasGreenMeter,
       remarks: data.remarks as string,
       createdBy: jwt.sub,
     });
     await this.solarSystemRepo.save(newSystem);
 
-    const meterPayload = this.currentMeterPayload(data, MeterType.SOLAR, {
-      installation_date: greenConnectionDate,
-    });
     const meterRow = await this.upsertMeter({
       meterType: MeterType.SOLAR,
       solarSystemId: String(newSystem.id),
       meterModel: meterPayload.meter_model as string | null,
       meterSerialNumber: meterPayload.meter_serial_number as string | null,
-      installationDate:
-        (meterPayload.installation_date as Date | null) ?? greenConnectionDate,
+      // Without a green meter the recorded meter is the old grid meter, so
+      // the green date must not leak onto it.
+      installationDate: green.value.hasGreenMeter
+        ? ((meterPayload.installation_date as Date | null) ?? greenDate)
+        : null,
       updateMode: this.meterUpdateMode(data),
     });
     if (meterRow) await this.systemMeterRepo.save(meterRow);
+
+    this.logger.log(
+      `Solar site ${uniqueId} registered by ${jwt.sub} — ${
+        green.value.hasGreenMeter
+          ? `green meter${greenDate ? ` since ${this.isoDate(greenDate)}` : ' (no date)'}`
+          : 'no green meter yet'
+      }`,
+    );
 
     return {
       statusCode: 201,
@@ -2498,6 +2525,7 @@ export class TehsilManagerService {
         green_meter_connection_date: s.greenMeterConnectionDate
           ? this.isoDate(s.greenMeterConnectionDate)
           : null,
+        has_green_meter: s.hasGreenMeter !== false,
         current_meter: this.operatorHelpers.meterToDict(activeMeter),
         meters,
         remarks: s.remarks,
@@ -2885,6 +2913,7 @@ export class TehsilManagerService {
         green_meter_connection_date: system.greenMeterConnectionDate
           ? this.isoDate(system.greenMeterConnectionDate)
           : null,
+        has_green_meter: system.hasGreenMeter !== false,
         current_meter: this.operatorHelpers.meterToDict(activeMeter),
         meters,
         remarks: system.remarks,
@@ -3060,62 +3089,79 @@ export class TehsilManagerService {
         this.coerceString(data.electricity_connection_date),
       );
     }
-    let greenConnectionDate: Date | null = null;
+    // ── Green meter status / date ──────────────────────────────────────────
+    const flag = parseHasGreenMeter(data.has_green_meter);
+    if (!flag.ok) return { statusCode: 400, body: { message: flag.error } };
+    let incomingGreenDate: Date | null | undefined = undefined;
     if ('green_connection_date' in data) {
-      greenConnectionDate = this.operatorHelpers.parseDate(
+      incomingGreenDate = this.operatorHelpers.parseDate(
         this.coerceString(data.green_connection_date),
       );
     }
-    if (greenConnectionDate === null && 'green_meter_connection_date' in data) {
-      greenConnectionDate = this.operatorHelpers.parseDate(
+    if (
+      (incomingGreenDate === null || incomingGreenDate === undefined) &&
+      'green_meter_connection_date' in data
+    ) {
+      incomingGreenDate = this.operatorHelpers.parseDate(
         this.coerceString(data.green_meter_connection_date),
       );
     }
-    if (greenConnectionDate !== null) {
-      const futureErr = this.futureGreenMeterDateError(greenConnectionDate);
-      if (futureErr) return { statusCode: 400, body: { message: futureErr } };
-      // A new date must agree with logs already recorded for this site.
-      const logs = await this.solarMonthlyRepo.find({
-        where: { solarSystemId: system.id },
-        select: { year: true, month: true, meterPhase: true },
-      });
-      const conflicts = phaseConflicts(
-        greenConnectionDate,
-        logs.map((l) => ({
-          year: l.year,
-          month: l.month,
-          phase: l.meterPhase ?? 'green',
-        })),
-      );
-      if (conflicts.length) {
-        const list = conflicts
-          .slice(0, 6)
-          .map(
-            (c) =>
-              `${formatYearMonth(c)} (${c.phase === METER_PHASE_PRE_GREEN ? 'before green meter' : 'green meter'} log)`,
-          )
-          .join(', ');
-        return {
-          statusCode: 409,
-          body: {
-            message: `This green meter date contradicts ${conflicts.length} existing monthly log${conflicts.length === 1 ? '' : 's'}: ${list}${conflicts.length > 6 ? ', …' : ''}. Fix or delete those logs first.`,
-            error: 'green_meter_date_conflict',
-            conflicts: conflicts.map((c) => ({
-              year: c.year,
-              month: c.month,
-              meter_phase: c.phase,
-            })),
-          },
-        };
-      }
-      system.greenConnectionDate = greenConnectionDate;
-      system.greenMeterConnectionDate = greenConnectionDate;
+    const activeMeterBefore = await this.getActiveMeter(system);
+    const effectiveMeter = this.currentMeterPayload(data, MeterType.SOLAR, {
+      meter_model: activeMeterBefore?.meterModel,
+      meter_serial_number: activeMeterBefore?.meterSerialNumber,
+    });
+    const logs = await this.solarMonthlyRepo.find({
+      where: { solarSystemId: system.id },
+      select: { year: true, month: true, meterPhase: true },
+    });
+    const plan = planGreenMeterUpdate({
+      current: {
+        hasGreenMeter: system.hasGreenMeter !== false,
+        greenDate: system.greenMeterConnectionDate ?? null,
+      },
+      hasGreenMeter: flag.value,
+      greenDate: incomingGreenDate,
+      meterModel: effectiveMeter.meter_model as string | null,
+      meterSerial: effectiveMeter.meter_serial_number as string | null,
+      logs: logs.map((l) => ({
+        year: l.year,
+        month: l.month,
+        phase: l.meterPhase ?? 'green',
+      })),
+    });
+    if (!plan.ok) {
+      return {
+        statusCode: plan.status,
+        body: {
+          message: plan.error,
+          ...(plan.code ? { error: plan.code } : {}),
+          ...(plan.conflicts
+            ? {
+                conflicts: plan.conflicts.map((c) => ({
+                  year: c.year,
+                  month: c.month,
+                  meter_phase: c.phase,
+                })),
+              }
+            : {}),
+        },
+      };
+    }
+    const greenTransition = plan.transition;
+    system.hasGreenMeter = plan.hasGreenMeter;
+    if (plan.transition === 'deactivate') {
+      system.greenConnectionDate = null;
+      system.greenMeterConnectionDate = null;
+    } else if (plan.greenDate) {
+      system.greenConnectionDate = plan.greenDate;
+      system.greenMeterConnectionDate = plan.greenDate;
     }
     if ('remarks' in data) {
       system.remarks = this.operatorHelpers.coerceOptionalStr(data.remarks);
     }
 
-    const activeMeter = await this.getActiveMeter(system);
+    const activeMeter = activeMeterBefore;
     const meterPayload = this.currentMeterPayload(data, MeterType.SOLAR, {
       meter_model: activeMeter?.meterModel,
       meter_serial_number: activeMeter?.meterSerialNumber,
@@ -3136,10 +3182,24 @@ export class TehsilManagerService {
 
     try {
       await this.solarSystemRepo.save(system);
+      if (greenTransition !== 'none') {
+        this.logger.log(
+          `Solar site ${system.uniqueIdentifier} green meter ${greenTransition} by ${jwt.sub}` +
+            (system.greenMeterConnectionDate
+              ? ` (date ${this.isoDate(system.greenMeterConnectionDate)})`
+              : ''),
+        );
+      }
       return {
         statusCode: 200,
         body: {
-          message: 'Solar system updated successfully',
+          message:
+            greenTransition === 'activate'
+              ? 'Green meter marked as installed'
+              : greenTransition === 'deactivate'
+                ? 'Site marked as having no green meter'
+                : 'Solar system updated successfully',
+          has_green_meter: system.hasGreenMeter,
           id: String(system.id),
           updated_at: system.updatedAt?.toISOString() ?? null,
         },
@@ -3225,6 +3285,7 @@ export class TehsilManagerService {
             green_meter_connection_date: system.greenMeterConnectionDate
               ? this.isoDate(system.greenMeterConnectionDate)
               : null,
+            has_green_meter: system.hasGreenMeter !== false,
             current_meter: this.operatorHelpers.meterToDict(activeMeter),
             meters,
             remarks: system.remarks,
@@ -3472,6 +3533,7 @@ export class TehsilManagerService {
         green_meter_connection_date: system!.greenMeterConnectionDate
           ? this.isoDate(system!.greenMeterConnectionDate)
           : null,
+        has_green_meter: system!.hasGreenMeter !== false,
         year: record.year,
         month: record.month,
         export_off_peak: record.exportOffPeak,

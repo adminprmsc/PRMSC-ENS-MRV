@@ -454,6 +454,7 @@ export default function HqSolarSiteDetailPage() {
             greenMeterDate={
               site.green_meter_connection_date ?? site.green_connection_date
             }
+            hasGreenMeter={site.has_green_meter}
           />
 
           <div className="rounded-lg border border-border/70 bg-muted/10">
