@@ -43,6 +43,16 @@ type WaterLogStatusCounts = {
   rejected: number;
 };
 
+/** Which water logs count toward volume / hours in analysis endpoints. */
+export type WaterReviewScope = 'accepted' | 'all';
+
+/** Canonical + legacy spellings of an accepted water log. */
+const ACCEPTED_LOG_STATUSES = ['accepted', 'approved', 'verified'] as const;
+
+export function parseWaterReviewScope(raw: unknown): WaterReviewScope {
+  return String(raw ?? '').trim().toLowerCase() === 'all' ? 'all' : 'accepted';
+}
+
 const EMPTY_STATUS_COUNTS: WaterLogStatusCounts = {
   accepted: 0,
   pending: 0,
@@ -147,6 +157,16 @@ export class DashboardService {
 
   private logNotRejectedQb(alias = 'log') {
     return `(${alias}.status IS NULL OR ${alias}.status != '${SUBMISSION_STATUS_REJECTED}')`;
+  }
+
+  /**
+   * Logs that count toward water volume / hours. `accepted` (default) keeps
+   * only reviewed-and-accepted logs; `all` also counts pending, drafted and
+   * reverted logs (everything except rejected).
+   */
+  private logReviewScopeQb(alias: string, review: WaterReviewScope) {
+    if (review === 'all') return this.logNotRejectedQb(alias);
+    return `LOWER(TRIM(COALESCE(${alias}.status, ''))) IN (${ACCEPTED_LOG_STATUSES.map((v) => `'${v}'`).join(', ')})`;
   }
 
   /**
@@ -661,11 +681,12 @@ export class DashboardService {
     village: string | undefined,
     period: DashboardPeriod,
     tehsils?: string,
+    review: WaterReviewScope = 'accepted',
   ) {
     const { year, month } = period;
     let qb = this.waterLogRepo
       .createQueryBuilder('log')
-      .where(this.logNotRejectedQb('log'));
+      .where(this.logReviewScopeQb('log', review));
 
     if (this.needsSystemJoinForScope(tehsil, village, tehsils)) {
       qb = qb.innerJoin(WaterSystem, 'ws', 'ws.id = log.water_system_id');
@@ -681,7 +702,7 @@ export class DashboardService {
     }
 
     const logs = await qb.getMany();
-    const cutovers = await this.bulkCutovers(logs);
+    const cutovers = await this.bulkCutovers(logs, review);
 
     if (period.isRange) {
       const monthlyTotals = this.aggregateMonthlyTotals(
@@ -741,6 +762,7 @@ export class DashboardService {
   /** Bulk cutover key per site that appears in `logs` (null = never bulk). */
   private async bulkCutovers(
     logs: WaterEnergyLoggingDaily[],
+    review: WaterReviewScope = 'accepted',
   ): Promise<Map<string, string | null>> {
     const ids = [...new Set(logs.map((l) => String(l.waterSystemId)))];
     const out = new Map<string, string | null>();
@@ -755,7 +777,10 @@ export class DashboardService {
           bulkMeterSinceTime: true,
         },
       }),
-      this.waterMeterVolume.earliestMeterLogKeys(ids),
+      this.waterMeterVolume.earliestMeterLogKeys(
+        ids,
+        review === 'accepted' ? { acceptedOnly: true } : undefined,
+      ),
     ]);
     for (const ws of systems) {
       const sid = String(ws.id);
@@ -817,13 +842,14 @@ export class DashboardService {
     village: string | undefined,
     period: DashboardPeriod,
     tehsils?: string,
+    review: WaterReviewScope = 'accepted',
   ) {
     let qb = this.waterLogRepo
       .createQueryBuilder('log')
       .select('EXTRACT(YEAR FROM log.log_date)', 'year')
       .addSelect('EXTRACT(MONTH FROM log.log_date)', 'month')
       .addSelect('SUM(COALESCE(log.pump_operating_hours, 0))', 'total')
-      .where(this.logNotRejectedQb('log'))
+      .where(this.logReviewScopeQb('log', review))
       .groupBy('EXTRACT(YEAR FROM log.log_date)')
       .addGroupBy('EXTRACT(MONTH FROM log.log_date)');
 
@@ -1020,6 +1046,7 @@ export class DashboardService {
     period: DashboardPeriod,
     settlement?: string,
     tehsils?: string,
+    review: WaterReviewScope = 'accepted',
   ) {
     const rangeStart = period.start;
     const rangeEndExclusive = period.endExclusive;
@@ -1042,14 +1069,14 @@ export class DashboardService {
     const systems = await systemsQb.getMany();
 
     if (!systems.length) {
-      return { rows: [], meta: periodMeta(period) };
+      return { rows: [], meta: { ...periodMeta(period), review } };
     }
 
     const systemIds = systems.map((s) => s.id);
     let logsQb = this.waterLogRepo
       .createQueryBuilder('log')
       .where('log.water_system_id IN (:...ids)', { ids: systemIds })
-      .andWhere(this.logNotRejectedQb('log'));
+      .andWhere(this.logReviewScopeQb('log', review));
 
     if (rangeStart) {
       logsQb = logsQb.andWhere('log.log_date >= :start', {
@@ -1064,8 +1091,11 @@ export class DashboardService {
     const allLogs = await logsQb.getMany();
 
     // Fallback bulk cutover per site = earliest submitted metered log.
-    const earliestMeter =
-      await this.waterMeterVolume.earliestMeterLogKeys(systemIds);
+    // In accepted-only mode a pending metered log must not set the cutover.
+    const earliestMeter = await this.waterMeterVolume.earliestMeterLogKeys(
+      systemIds,
+      review === 'accepted' ? { acceptedOnly: true } : undefined,
+    );
     const logsBySystem = new Map<string, WaterEnergyLoggingDaily[]>();
     for (const log of allLogs) {
       const sid = String(log.waterSystemId);
@@ -1200,7 +1230,7 @@ export class DashboardService {
       });
     }
 
-    return { rows, meta: periodMeta(period) };
+    return { rows, meta: { ...periodMeta(period), review } };
   }
 
   async getSolarSystemsDetail(

@@ -218,6 +218,54 @@ type LocationState = {
   metrics?: WaterSystemDetailRow;
 };
 
+/** Which logs Explore lists; `?logs=` in the URL. */
+type LogStatusView = "accepted" | "submitted" | "rejected" | "reverted_back" | "all";
+
+const LOG_STATUS_VIEWS: Array<{ value: LogStatusView; label: string }> = [
+  { value: "accepted", label: "Accepted" },
+  { value: "submitted", label: "Pending review" },
+  { value: "rejected", label: "Rejected" },
+  { value: "reverted_back", label: "Reverted" },
+  { value: "all", label: "All" },
+];
+
+function parseLogStatusView(raw: string | null): LogStatusView {
+  return LOG_STATUS_VIEWS.some((v) => v.value === raw)
+    ? (raw as LogStatusView)
+    : "accepted";
+}
+
+const STATUS_BADGE: Record<string, { label: string; className: string }> = {
+  accepted: {
+    label: "Accepted",
+    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+  },
+  submitted: {
+    label: "Pending review",
+    className: "border-sky-200 bg-sky-50 text-sky-800",
+  },
+  rejected: {
+    label: "Rejected",
+    className: "border-rose-200 bg-rose-50 text-rose-800",
+  },
+  reverted_back: {
+    label: "Reverted",
+    className: "border-amber-200 bg-amber-50 text-amber-900",
+  },
+};
+
+function LogStatusBadge({ status }: { status: string }) {
+  const meta = STATUS_BADGE[status] ?? {
+    label: status || "Unknown",
+    className: "border-border bg-muted text-muted-foreground",
+  };
+  return (
+    <Badge variant="outline" className={cn("h-5 px-1.5 text-[10px] font-medium", meta.className)}>
+      {meta.label}
+    </Badge>
+  );
+}
+
 function periodToSubmissionScope(p: ExecutivePeriod): HqSubmissionScope {
   if (hasDateRange(p)) return { dateFrom: p.dateFrom, dateTo: p.dateTo };
   return {
@@ -258,18 +306,61 @@ export default function HqWaterSystemDetailPage() {
   const [systemDetailsOpen, setSystemDetailsOpen] = useState(false);
   const { submissions, loading: logsLoading, error: logsError, reload } =
     useHqSubmissions();
+  const logView = parseLogStatusView(searchParams.get("logs"));
+  const setLogView = (next: LogStatusView) => {
+    setDayFilter("");
+    setSearchParams(
+      (prev) => {
+        const p = new URLSearchParams(prev);
+        if (next === "accepted") p.delete("logs");
+        else p.set("logs", next);
+        return p;
+      },
+      { replace: true },
+    );
+  };
 
   const backTo = resolveHqReturnPath(state, searchParams, hqRoutes.waterAnalysis);
   const metrics = state.metrics;
   const bulkMeter = Boolean(system?.bulk_meter_installed);
   const flowRateM3h = numOrNull(system?.pump_flow_rate);
 
-  const periodLogs = useMemo(() => {
-    return filterApprovedSubmissions(submissions, {
-      waterSystemId: systemId,
-      scope: periodToSubmissionScope(activePeriod),
-    });
-  }, [submissions, systemId, activePeriod]);
+  /** Every log of this system in the period, whatever its review status. */
+  const periodAllLogs = useMemo(
+    () =>
+      filterApprovedSubmissions(submissions, {
+        waterSystemId: systemId,
+        scope: periodToSubmissionScope(activePeriod),
+        statuses: null,
+      }),
+    [submissions, systemId, activePeriod],
+  );
+
+  const statusCounts = useMemo(() => {
+    const counts: Record<LogStatusView, number> = {
+      accepted: 0,
+      submitted: 0,
+      rejected: 0,
+      reverted_back: 0,
+      all: periodAllLogs.length,
+    };
+    for (const row of periodAllLogs) {
+      if (row.status in counts && row.status !== "all") {
+        counts[row.status as LogStatusView] += 1;
+      }
+    }
+    return counts;
+  }, [periodAllLogs]);
+
+  const periodLogs = useMemo(
+    () =>
+      logView === "all"
+        ? periodAllLogs
+        : periodAllLogs.filter((row) => row.status === logView),
+    [periodAllLogs, logView],
+  );
+  const logViewLabel =
+    LOG_STATUS_VIEWS.find((v) => v.value === logView)?.label ?? "Accepted";
 
   const dayStats = useMemo(() => {
     const map = new Map<
@@ -313,6 +404,7 @@ export default function HqWaterSystemDetailPage() {
     return filterApprovedSubmissions(periodLogs, {
       waterSystemId: systemId,
       scope: { logDate: dayFilter },
+      statuses: null,
     });
   }, [periodLogs, dayFilter, systemId]);
 
@@ -678,6 +770,38 @@ export default function HqWaterSystemDetailPage() {
                 </div>
               </FieldGroup>
 
+              {!logsLoading && !logsError ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium text-foreground">Show</p>
+                  <div
+                    role="radiogroup"
+                    aria-label="Log review status"
+                    className="flex flex-wrap overflow-hidden rounded-lg border"
+                  >
+                    {LOG_STATUS_VIEWS.map((v) => (
+                      <button
+                        key={v.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={logView === v.value}
+                        onClick={() => setLogView(v.value)}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium transition-colors [&:not(:first-child)]:border-l",
+                          logView === v.value
+                            ? "bg-primary text-primary-foreground"
+                            : "bg-background hover:bg-muted",
+                        )}
+                      >
+                        {v.label}
+                        <span className="font-mono tabular-nums opacity-80">
+                          {statusCounts[v.value]}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
               {!logsLoading && !logsError && periodLogs.length > 0 ? (
                 <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5 sm:flex-row sm:items-end sm:gap-3">
                   <div className="min-w-0 flex-1 sm:max-w-md">
@@ -731,7 +855,9 @@ export default function HqWaterSystemDetailPage() {
                 <p className="text-sm text-destructive">{logsError}</p>
               ) : periodLogs.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  No accepted operator logs for this system in {periodLabel}.
+                  {logView === "all"
+                    ? `No operator logs for this system in ${periodLabel}.`
+                    : `No ${logViewLabel.toLowerCase()} operator logs for this system in ${periodLabel}.`}
                 </p>
               ) : dayBranches.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border px-4 py-8 text-center">
@@ -1021,6 +1147,7 @@ function DayTreeBranch({
                                   <Clock className="size-3 text-muted-foreground" />
                                   {formatPumpWindow(row)}
                                 </span>
+                                <LogStatusBadge status={row.status} />
                                 {isLatest ? (
                                   <Badge
                                     variant="secondary"

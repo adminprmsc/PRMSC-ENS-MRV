@@ -41,18 +41,101 @@ const SOURCE_OPTIONS: Array<{
   { value: "hourly", label: "Estimate only", hint: "η × flow × pump hours before the cutover / without a meter" },
 ];
 
+type ReviewScope = "accepted" | "all";
+
+const REVIEW_OPTIONS: Array<{ value: ReviewScope; label: string; hint: string }> = [
+  {
+    value: "accepted",
+    label: "Accepted only",
+    hint: "Only logs a tehsil manager has reviewed and accepted",
+  },
+  {
+    value: "all",
+    label: "Include pending review",
+    hint: "Accepted logs plus logs still waiting for review (rejected logs never count)",
+  },
+];
+
+function SegmentedChoice<T extends string>({
+  label,
+  hint,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: T;
+  options: Array<{ value: T; label: string }>;
+  onChange: (next: T) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div>
+        <p className="text-sm font-semibold">{label}</p>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+      <div
+        className="grid shrink-0 overflow-hidden rounded-lg border"
+        style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
+      >
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              "px-3 py-2 text-xs font-medium transition-colors sm:text-sm [&:not(:first-child)]:border-l",
+              value === o.value
+                ? "bg-primary text-primary-foreground"
+                : "bg-background hover:bg-muted",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const ExecutiveWaterAnalysis = () => {
   const scope = useExecutiveScopeFilters();
   const location = useLocation();
+
+  // Data source / review views — kept in the URL so links/exports are reproducible.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const review: ReviewScope =
+    searchParams.get("review") === "all" ? "all" : "accepted";
+  const setReview = (next: ReviewScope) =>
+    setSearchParams(
+      (prev) => {
+        const p = new URLSearchParams(prev);
+        if (next === "accepted") p.delete("review");
+        else p.set("review", next);
+        return p;
+      },
+      { replace: true },
+    );
+
+  const detailFilters = useMemo(
+    () =>
+      review === "all" ? { ...scope.apiFilters, review: "all" } : scope.apiFilters,
+    [scope.apiFilters, review],
+  );
 
   const {
     data: allRows = [],
     isLoading,
     error,
-  } = useExecutiveWaterSystemsDetail(scope.apiFilters, scope.allowedTehsils);
+  } = useExecutiveWaterSystemsDetail(detailFilters, scope.allowedTehsils);
 
-  // Data source view — kept in the URL so links/exports are reproducible.
-  const [searchParams, setSearchParams] = useSearchParams();
   const rawSource = searchParams.get("source");
   const source: WaterSourceFilter =
     rawSource === "bulk" || rawSource === "hourly" ? rawSource : "all";
@@ -94,13 +177,16 @@ const ExecutiveWaterAnalysis = () => {
             metrics: row.original,
           };
 
+          const explorePath = withPeriodQuery(
+            hqRoutes.waterSystem(systemId),
+            scope.activeFilters,
+          );
           return (
             <Link
               to={withHqReturnPath(
-                withPeriodQuery(
-                  hqRoutes.waterSystem(systemId),
-                  scope.activeFilters,
-                ),
+                review === "all"
+                  ? `${explorePath}${explorePath.includes("?") ? "&" : "?"}logs=all`
+                  : explorePath,
                 location.pathname + location.search,
               )}
               state={navState}
@@ -114,7 +200,7 @@ const ExecutiveWaterAnalysis = () => {
         },
       },
     ],
-    [baseColumns, scope.activeFilters, location.pathname, location.search],
+    [baseColumns, scope.activeFilters, location.pathname, location.search, review],
   );
 
   const aggregatedTotals = useMemo<AggregatedTotal[]>(() => {
@@ -151,7 +237,9 @@ const ExecutiveWaterAnalysis = () => {
     ];
   }, [rows, source]);
 
-  const sourceSlug = source === "all" ? "" : `-${source === "bulk" ? "bulk-meter" : "estimate"}-only`;
+  const sourceSlug =
+    (source === "all" ? "" : `-${source === "bulk" ? "bulk-meter" : "estimate"}-only`) +
+    (review === "all" ? "-incl-pending" : "-accepted");
 
   const getRowId = useCallback(
     (row: WaterSystemDetailRow) => row.water_system_id,
@@ -186,37 +274,22 @@ const ExecutiveWaterAnalysis = () => {
         onApply={scope.applyFilters}
       />
 
-      <div
-        role="radiogroup"
-        aria-label="Data source"
-        className="flex flex-col gap-2 rounded-xl border border-border/70 bg-card p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between"
-      >
-        <div>
-          <p className="text-sm font-semibold">Data source</p>
-          <p className="text-xs text-muted-foreground">
-            {SOURCE_OPTIONS.find((o) => o.value === source)?.hint}. The table,
-            totals and Excel export follow this choice.
-          </p>
-        </div>
-        <div className="grid grid-cols-3 overflow-hidden rounded-lg border">
-          {SOURCE_OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={source === o.value}
-              onClick={() => setSource(o.value)}
-              className={cn(
-                "px-3 py-2 text-xs font-medium transition-colors sm:text-sm [&:not(:first-child)]:border-l",
-                source === o.value
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-background hover:bg-muted",
-              )}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
+      <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3 shadow-sm">
+        <SegmentedChoice
+          label="Review status"
+          hint={`${REVIEW_OPTIONS.find((o) => o.value === review)?.hint}.`}
+          value={review}
+          options={REVIEW_OPTIONS}
+          onChange={setReview}
+        />
+        <div className="border-t border-border/60" />
+        <SegmentedChoice
+          label="Data source"
+          hint={`${SOURCE_OPTIONS.find((o) => o.value === source)?.hint}. The table, totals and Excel export follow both choices.`}
+          value={source}
+          options={SOURCE_OPTIONS}
+          onChange={setSource}
+        />
       </div>
 
       {isLoading ? (
@@ -231,13 +304,13 @@ const ExecutiveWaterAnalysis = () => {
             title="Aggregated water supply"
             exportTitle="Water analysis — aggregated totals"
             exportFileName={`water-aggregated${sourceSlug}-${executivePeriodExportSlug(scope.activeFilters)}-${scope.activeFilters.tehsil}`}
-            scopeLabel={scope.activeScopeLabel}
+            scopeLabel={`${scope.activeScopeLabel} · ${review === "all" ? "accepted + pending review" : "accepted logs only"}`}
             periodLabel={executivePeriodLabel(scope.activeFilters)}
             siteCount={rows.length}
             totals={aggregatedTotals}
           />
           <DataGrid
-            key={source}
+            key={`${source}-${review}`}
             title="Sites"
             rows={rows}
             columns={columns}

@@ -27,7 +27,14 @@ describe('Water source selection — bulk vs hourly (Postgres integration)', () 
   const tag = uuidv4().slice(0, 8);
   const TEHSIL = 'ISA KHEL';
   const village = `INT-WS-${tag}`;
-  const ids = { cut: '', fallback: '', ohr: '', bulkNoReadings: '' };
+  const ids = {
+    cut: '',
+    fallback: '',
+    ohr: '',
+    bulkNoReadings: '',
+    pending: '',
+    pendingOnly: '',
+  };
   const logIds: string[] = [];
 
   // η = 2 / 4 = 0.5, Q = 10 m³/h → estimate = 5 m³ per pump hour.
@@ -125,6 +132,20 @@ describe('Water source selection — bulk vs hourly (Postgres integration)', () 
         uniqueIdentifier: `INT-WS-BNR-${tag}`,
         bulkMeterInstalled: true,
       }),
+      // Review scope: one accepted + one pending log.
+      repo.create({
+        ...base,
+        id: ids.pending,
+        uniqueIdentifier: `INT-WS-PEN-${tag}`,
+        bulkMeterInstalled: false,
+      }),
+      // Only pending (never reviewed) logs.
+      repo.create({
+        ...base,
+        id: ids.pendingOnly,
+        uniqueIdentifier: `INT-WS-PO-${tag}`,
+        bulkMeterInstalled: false,
+      }),
     ]);
 
     // CUT site — before cutover: hourly (one carries a stray meter reading).
@@ -156,6 +177,11 @@ describe('Water source selection — bulk vs hourly (Postgres integration)', () 
     await addLog(ids.ohr, '2025-03-03', '07:00', 1);
 
     await addLog(ids.bulkNoReadings, '2025-03-04', '07:00', 6);
+
+    await addLog(ids.pending, '2025-03-06', '07:00', 2);
+    await addLog(ids.pending, '2025-03-07', '07:00', 4, {}, 'submitted');
+    await addLog(ids.pendingOnly, '2025-03-08', '07:00', 3, {}, 'submitted');
+    await addLog(ids.pendingOnly, '2025-03-09', '07:00', 1, {}, 'drafted');
   }, 120_000);
 
   afterAll(async () => {
@@ -278,6 +304,38 @@ describe('Water source selection — bulk vs hourly (Postgres integration)', () 
     )) as Array<Row>;
     // CUT 160 + FALLBACK 40; CUT's pre-cutover 50 and OHR's 499 excluded.
     expect(series[0]).toMatchObject({ month: 3, total_water_pumped: 200 });
+  });
+
+  it('counts only accepted logs by default; review=all adds pending ones', async () => {
+    if (skip()) return;
+    const accepted = (await rowFor(ids.pending))!;
+    expect(accepted).toMatchObject({
+      logs_count: 1,
+      total_pump_hours_h: 2,
+      estimated_water_m3: 10,
+    });
+    // A site with only pending / drafted logs is not in the analysis.
+    expect(await rowFor(ids.pendingOnly)).toBeUndefined();
+
+    const { rows } = await dash.getWaterSystemsDetail(
+      TEHSIL,
+      village,
+      period(),
+      undefined,
+      undefined,
+      'all',
+    );
+    const all = rows.find((r) => r.water_system_id === ids.pending)!;
+    expect(all).toMatchObject({
+      logs_count: 2,
+      total_pump_hours_h: 6,
+      estimated_water_m3: 30,
+    });
+    const po = rows.find((r) => r.water_system_id === ids.pendingOnly)!;
+    expect(po).toMatchObject({ logs_count: 2, total_pump_hours_h: 4 });
+    // Rejected logs stay out even with review=all.
+    const cut = rows.find((r) => r.water_system_id === ids.cut)!;
+    expect(cut.total_water_pumped_m3).toBe(160);
   });
 
   it('meter capture is required from the configured start, not before', async () => {

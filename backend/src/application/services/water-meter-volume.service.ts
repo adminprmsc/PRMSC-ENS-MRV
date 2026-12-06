@@ -122,6 +122,7 @@ export class WaterMeterVolumeService {
    */
   async earliestMeterLogKeys(
     waterSystemIds: string[],
+    opts?: { acceptedOnly?: boolean },
   ): Promise<Map<string, string>> {
     const out = new Map<string, string>();
     if (!waterSystemIds.length) return out;
@@ -134,13 +135,20 @@ export class WaterMeterVolumeService {
       )
       .where('log.water_system_id IN (:...ids)', { ids: waterSystemIds })
       .andWhere('log.meter_reading_end IS NOT NULL')
-      .andWhere('(log.status IS NULL OR log.status IN (:...statuses))', {
-        statuses: [
-          SUBMISSION_STATUS_SUBMITTED,
-          SUBMISSION_STATUS_ACCEPTED,
-          SUBMISSION_STATUS_REVERTED_BACK,
-        ],
-      })
+      .andWhere(
+        opts?.acceptedOnly
+          ? 'log.status IN (:...statuses)'
+          : '(log.status IS NULL OR log.status IN (:...statuses))',
+        {
+          statuses: opts?.acceptedOnly
+            ? [SUBMISSION_STATUS_ACCEPTED, 'approved', 'verified']
+            : [
+                SUBMISSION_STATUS_SUBMITTED,
+                SUBMISSION_STATUS_ACCEPTED,
+                SUBMISSION_STATUS_REVERTED_BACK,
+              ],
+        },
+      )
       .groupBy('log.water_system_id')
       .getRawMany<{ sid: string; k: string | null }>();
     for (const r of rows) if (r.k) out.set(String(r.sid), r.k);

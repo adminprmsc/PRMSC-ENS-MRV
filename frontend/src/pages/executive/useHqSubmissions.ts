@@ -4,16 +4,22 @@ import { getApiErrorMessage } from "@/lib/api-error";
 import type { HqSubmissionRow, HqSubmissionScope } from "./hqSubmissionTypes";
 import { submissionLogDateKey } from "./hqSubmissionTypes";
 
+/**
+ * Submissions for one water system within a period. Only accepted ones by
+ * default; pass `statuses: null` to keep every status.
+ */
 export function filterApprovedSubmissions(
   submissions: HqSubmissionRow[],
   opts: {
     waterSystemId: string;
     scope?: HqSubmissionScope;
+    statuses?: readonly string[] | null;
   },
 ): HqSubmissionRow[] {
   const { waterSystemId, scope } = opts;
+  const statuses = opts.statuses === undefined ? ["accepted"] : opts.statuses;
   return submissions.filter((s) => {
-    if (s.status !== "accepted") return false;
+    if (statuses && !statuses.includes(s.status)) return false;
     if (String(s.system_info?.id ?? "") !== String(waterSystemId)) return false;
     if (scope?.year != null && s.system_info?.year !== scope.year) return false;
     if (scope?.month != null && s.system_info?.month !== scope.month) return false;

@@ -1,5 +1,8 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { DashboardService } from '../../application/services/dashboard.service';
+import {
+  DashboardService,
+  parseWaterReviewScope,
+} from '../../application/services/dashboard.service';
 import {
   DashboardPeriod,
   resolveDashboardPeriod,
@@ -18,6 +21,8 @@ type PeriodQuery = {
 };
 
 type ScopeQuery = PeriodQuery & {
+  /** Water endpoints: 'accepted' (default) or 'all' (everything not rejected). */
+  review?: string;
   tehsil?: string;
   tehsils?: string;
   village?: string;
@@ -69,6 +74,7 @@ export class DashboardController {
       q.village,
       this.period(q),
       q.tehsils,
+      parseWaterReviewScope(q.review),
     );
   }
 
@@ -79,6 +85,7 @@ export class DashboardController {
       q.village,
       this.period(q),
       q.tehsils,
+      parseWaterReviewScope(q.review),
     );
   }
 
@@ -110,6 +117,7 @@ export class DashboardController {
       this.period(q),
       q.settlement,
       q.tehsils,
+      parseWaterReviewScope(q.review),
     );
   }
 
