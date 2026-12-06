@@ -11,6 +11,7 @@ import {
   ModerationAction,
   normalizeModerationReason,
   parseModerationListLimit,
+  parseModerationListOffset,
 } from '../../domain/constants/entry-moderation.rules';
 import { toIsoDateString } from '../../domain/utils/date.util';
 import {
@@ -219,7 +220,10 @@ export class EntryModerationService {
         tehsils = [c!];
       }
       if (!tehsils.length) {
-        return { statusCode: 200, body: { change_logs: [] } };
+        return {
+          statusCode: 200,
+          body: { change_logs: [], total: 0, limit: 0, offset: 0 },
+        };
       }
 
       const qb = this.changeLogRepo
@@ -264,15 +268,23 @@ export class EntryModerationService {
         fail(400, 'date_from must be on or before date_to');
       }
 
-      const rows = await qb
+      const limit = parseModerationListLimit(query.limit);
+      const offset = parseModerationListOffset(query.offset);
+      const [rows, total] = await qb
         .orderBy('c.created_at', 'DESC')
         .addOrderBy('c.id', 'DESC')
-        .limit(parseModerationListLimit(query.limit))
-        .getMany();
+        .skip(offset)
+        .take(limit)
+        .getManyAndCount();
 
       return {
         statusCode: 200,
-        body: { change_logs: rows.map((r) => this.serialize(r)) },
+        body: {
+          change_logs: rows.map((r) => this.serialize(r)),
+          total,
+          limit,
+          offset,
+        },
       };
     });
   }

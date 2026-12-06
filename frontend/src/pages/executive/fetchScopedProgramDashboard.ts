@@ -31,6 +31,17 @@ export type ProgramWaterSystemCoverage = {
   lifetime_last_log_date: string | null;
   logged: boolean;
   assigned_operators: ProgramAssignedOperator[];
+  /** Logs in the period by review state, plus Manager-Ops deletions. */
+  log_status: ProgramWaterLogStatus;
+};
+
+export type ProgramWaterLogStatus = {
+  accepted: number;
+  pending: number;
+  drafted: number;
+  reverted_back: number;
+  rejected: number;
+  deleted: number;
 };
 
 export type ProgramSolarSystemCoverage = {
@@ -45,6 +56,8 @@ export type ProgramSolarSystemCoverage = {
   lifetime_last_log_year: number | null;
   lifetime_last_log_month: number | null;
   logged: boolean;
+  /** Entries Manager Operations deleted in the period. */
+  deleted_logs: number;
 };
 
 export type ProgramSummary = {
@@ -112,6 +125,14 @@ function normalizeWaterSystem(
       : null,
     logged: Boolean(raw.logged ?? logs > 0),
     assigned_operators: operators,
+    log_status: {
+      accepted: Number(raw.log_status?.accepted ?? 0),
+      pending: Number(raw.log_status?.pending ?? 0),
+      drafted: Number(raw.log_status?.drafted ?? 0),
+      reverted_back: Number(raw.log_status?.reverted_back ?? 0),
+      rejected: Number(raw.log_status?.rejected ?? 0),
+      deleted: Number(raw.log_status?.deleted ?? 0),
+    },
   };
 }
 
@@ -137,6 +158,7 @@ function normalizeSolarSystem(
         ? Number(raw.lifetime_last_log_month)
         : null,
     logged: Boolean(raw.logged ?? logs > 0),
+    deleted_logs: Number(raw.deleted_logs ?? 0),
   };
 }
 

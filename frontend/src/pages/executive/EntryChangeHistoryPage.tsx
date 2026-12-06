@@ -18,6 +18,7 @@ import {
   TableRow,
 } from "@/components/layout";
 import { ChangeActionBadge } from "@/components/manager-ops/ChangeActionBadge";
+import PaginatedListFooter from "@/components/PaginatedListFooter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +39,8 @@ import {
 } from "@/services/notificationsService";
 import { cn } from "@/lib/utils";
 import { formatPakistanDateTime } from "@/utils/pakistanTime";
+
+const DEFAULT_PAGE_SIZE = 25;
 
 const SNAPSHOT_LABELS: Record<string, string> = {
   log_date: "Log date",
@@ -137,6 +140,9 @@ export default function EntryChangeHistoryPage() {
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [filters, setFilters] = useState<EntryChangeLogFilters>({});
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
   const [searchParams] = useSearchParams();
   const highlight = searchParams.get("highlight") ?? "";
   const highlightRef = useRef<HTMLTableRowElement | null>(null);
@@ -167,22 +173,38 @@ export default function EntryChangeHistoryPage() {
     }
     setLoading(true);
     try {
-      const data = await listEntryChangeLogs(filters);
-      setRows(Array.isArray(data.change_logs) ? data.change_logs : []);
+      const data = await listEntryChangeLogs({
+        ...filters,
+        limit: pageSize,
+        offset: pageIndex * pageSize,
+      });
+      const list = Array.isArray(data.change_logs) ? data.change_logs : [];
+      const count = Number(data.total ?? list.length);
+      // A filter/refresh can shrink the list under the current page: step back.
+      if (!list.length && count > 0 && pageIndex > 0) {
+        setPageIndex(Math.max(0, Math.ceil(count / pageSize) - 1));
+        return;
+      }
+      setRows(list);
+      setTotal(count);
     } catch (e) {
       toast.error(getApiErrorMessage(e, "Could not load change history"));
       setRows([]);
+      setTotal(0);
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, pageIndex, pageSize]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const set = <K extends keyof EntryChangeLogFilters>(k: K, v: EntryChangeLogFilters[K]) =>
+  const set = <K extends keyof EntryChangeLogFilters>(k: K, v: EntryChangeLogFilters[K]) => {
     setFilters((f) => ({ ...f, [k]: v || undefined }));
+    setPageIndex(0);
+  };
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   const detailLink = (r: EntryChangeLogRow): string | null => {
     if (r.action !== "reject" || !r.submission_id) return null;
@@ -253,13 +275,20 @@ export default function EntryChangeHistoryPage() {
           />
         </div>
         {Object.values(filters).some(Boolean) ? (
-          <Button variant="ghost" size="sm" onClick={() => setFilters({})}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setFilters({});
+              setPageIndex(0);
+            }}
+          >
             Clear
           </Button>
         ) : null}
       </div>
 
-      <DataListCard loading={loading} count={rows.length} title="Changes">
+      <DataListCard loading={loading} count={total} title="Changes">
         <DataTableWrap>
           <Table>
             <DataTableHeader>
@@ -351,6 +380,17 @@ export default function EntryChangeHistoryPage() {
             </TableBody>
           </Table>
         </DataTableWrap>
+        <PaginatedListFooter
+          pageIndex={pageIndex}
+          pageSize={pageSize}
+          pageCount={pageCount}
+          total={total}
+          onPageChange={(i) => setPageIndex(Math.min(Math.max(0, i), pageCount - 1))}
+          onPageSizeChange={(n) => {
+            setPageSize(n);
+            setPageIndex(0);
+          }}
+        />
       </DataListCard>
     </PageShell>
   );

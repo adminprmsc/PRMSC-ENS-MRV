@@ -15,6 +15,12 @@ import {
   monthBucketsForPeriod,
   periodMeta,
 } from '../../domain/utils/dashboard-period.util';
+import {
+  ENTRY_ACTION_DELETE,
+  ENTRY_TYPE_SOLAR_LOG,
+  ENTRY_TYPE_WATER_LOG,
+  EntryChangeLog,
+} from '../../infrastructure/database/entities/entry-change-log.entity';
 import { SolarEnergyLoggingMonthly } from '../../infrastructure/database/entities/solar-energy-logging-monthly.entity';
 import { SolarSystem } from '../../infrastructure/database/entities/solar-system.entity';
 import { SystemMeter } from '../../infrastructure/database/entities/system-meter.entity';
@@ -28,6 +34,22 @@ import {
   wallClockKey,
 } from '../../domain/utils/water-source.util';
 import { WaterMeterVolumeService } from './water-meter-volume.service';
+
+type WaterLogStatusCounts = {
+  accepted: number;
+  pending: number;
+  drafted: number;
+  reverted_back: number;
+  rejected: number;
+};
+
+const EMPTY_STATUS_COUNTS: WaterLogStatusCounts = {
+  accepted: 0,
+  pending: 0,
+  drafted: 0,
+  reverted_back: 0,
+  rejected: 0,
+};
 
 @Injectable()
 export class DashboardService {
@@ -44,6 +66,8 @@ export class DashboardService {
     private readonly solarLogRepo: Repository<SolarEnergyLoggingMonthly>,
     @InjectRepository(UserWaterSystem)
     private readonly userWaterSystemRepo: Repository<UserWaterSystem>,
+    @InjectRepository(EntryChangeLog)
+    private readonly changeLogRepo: Repository<EntryChangeLog>,
     private readonly waterMeterVolume: WaterMeterVolumeService,
   ) {}
 
@@ -162,6 +186,100 @@ export class DashboardService {
         _periodEnd: period.endExclusive,
       });
     }
+  }
+
+  /**
+   * Per water system: how many logs in the period sit in each review state.
+   * Includes rejected logs, unlike the coverage counts.
+   */
+  private async waterLogStatusCounts(
+    waterIds: string[],
+    period: DashboardPeriod,
+  ): Promise<Map<string, WaterLogStatusCounts>> {
+    const out = new Map<string, WaterLogStatusCounts>();
+    if (!waterIds.length) return out;
+    const st = `LOWER(TRIM(COALESCE(log.status, '')))`;
+    const qb = this.waterLogRepo
+      .createQueryBuilder('log')
+      .select('log.water_system_id', 'system_id')
+      .addSelect(
+        `SUM(CASE WHEN ${st} IN ('accepted', 'approved', 'verified') THEN 1 ELSE 0 END)`,
+        'accepted',
+      )
+      .addSelect(
+        `SUM(CASE WHEN ${st} IN ('submitted', 'under_review') THEN 1 ELSE 0 END)`,
+        'pending',
+      )
+      .addSelect(
+        `SUM(CASE WHEN ${st} IN ('', 'drafted', 'draft') THEN 1 ELSE 0 END)`,
+        'drafted',
+      )
+      .addSelect(
+        `SUM(CASE WHEN ${st} = 'reverted_back' THEN 1 ELSE 0 END)`,
+        'reverted_back',
+      )
+      .addSelect(
+        `SUM(CASE WHEN ${st} = 'rejected' THEN 1 ELSE 0 END)`,
+        'rejected',
+      )
+      .where('log.water_system_id IN (:...ids)', { ids: waterIds })
+      .groupBy('log.water_system_id');
+    this.applyWaterPeriodToQb(qb, 'log', period);
+    const rows = await qb.getRawMany<Record<string, string>>();
+    for (const r of rows) {
+      out.set(String(r.system_id), {
+        accepted: Number(r.accepted) || 0,
+        pending: Number(r.pending) || 0,
+        drafted: Number(r.drafted) || 0,
+        reverted_back: Number(r.reverted_back) || 0,
+        rejected: Number(r.rejected) || 0,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Per system: entries Manager Operations deleted in the period (deleted
+   * rows are gone, so the audit trail is the only record of them).
+   */
+  private async deletedEntryCounts(
+    entryType: string,
+    systemIds: string[],
+    period: DashboardPeriod,
+  ): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    if (!systemIds.length) return out;
+    const qb = this.changeLogRepo
+      .createQueryBuilder('c')
+      .select('c.system_id', 'system_id')
+      .addSelect('COUNT(c.id)', 'n')
+      .where('c.entry_type = :et', { et: entryType })
+      .andWhere('c.action = :ac', { ac: ENTRY_ACTION_DELETE })
+      .andWhere('c.system_id IN (:...ids)', { ids: systemIds })
+      .groupBy('c.system_id');
+    // entry_period is 'YYYY-MM-DD' for water logs and 'YYYY-MM' for solar.
+    if (entryType === ENTRY_TYPE_WATER_LOG) {
+      if (period.start) {
+        qb.andWhere('c.entry_period >= :ps', { ps: period.start });
+      }
+      if (period.endExclusive) {
+        qb.andWhere('c.entry_period < :pe', { pe: period.endExclusive });
+      }
+    } else if (period.ymStart != null && period.ymEnd != null) {
+      const ym = (v: number) =>
+        `${Math.floor(v / 100)}-${String(v % 100).padStart(2, '0')}`;
+      qb.andWhere('c.entry_period BETWEEN :ys AND :ye', {
+        ys: ym(period.ymStart),
+        ye: ym(period.ymEnd),
+      });
+    } else if (period.month) {
+      qb.andWhere('SUBSTRING(c.entry_period, 6, 2) = :pm', {
+        pm: String(period.month).padStart(2, '0'),
+      });
+    }
+    const rows = await qb.getRawMany<{ system_id: string; n: string }>();
+    for (const r of rows) out.set(String(r.system_id), Number(r.n) || 0);
+    return out;
   }
 
   /** Build a TypeORM `where` object for location filtering pushed to the DB. */
@@ -329,6 +447,13 @@ export class DashboardService {
       }),
     );
 
+    const [waterStatusBySystem, waterDeletedBySystem, solarDeletedBySystem] =
+      await Promise.all([
+        this.waterLogStatusCounts(waterIds, period),
+        this.deletedEntryCounts(ENTRY_TYPE_WATER_LOG, waterIds, period),
+        this.deletedEntryCounts(ENTRY_TYPE_SOLAR_LOG, solarIds, period),
+      ]);
+
     const operatorsByWaterId = new Map<
       string,
       { id: string; name: string; email: string; phone: string | null }[]
@@ -375,6 +500,8 @@ export class DashboardService {
       lifetime_last_log_date: string | null;
       logged: boolean;
       assigned_operators: AssignedOperator[];
+      /** Logs in the period by review state, plus Manager-Ops deletions. */
+      log_status: WaterLogStatusCounts & { deleted: number };
     };
     type SolarSystemCoverage = {
       id: string;
@@ -388,6 +515,8 @@ export class DashboardService {
       lifetime_last_log_year: number | null;
       lifetime_last_log_month: number | null;
       logged: boolean;
+      /** Entries Manager Operations deleted in the period. */
+      deleted_logs: number;
     };
 
     const waterSystemsCoverage: WaterSystemCoverage[] = waterSystems
@@ -407,6 +536,10 @@ export class DashboardService {
           lifetime_last_log_date: waterLifetimeLast.get(String(ws.id)) ?? null,
           logged: logs > 0,
           assigned_operators: operatorsByWaterId.get(String(ws.id)) ?? [],
+          log_status: {
+            ...(waterStatusBySystem.get(String(ws.id)) ?? EMPTY_STATUS_COUNTS),
+            deleted: waterDeletedBySystem.get(String(ws.id)) ?? 0,
+          },
         };
       })
       .sort((a, b) => {
@@ -437,6 +570,7 @@ export class DashboardService {
           lifetime_last_log_year: life?.last_year ?? null,
           lifetime_last_log_month: life?.last_month ?? null,
           logged: logs > 0,
+          deleted_logs: solarDeletedBySystem.get(String(ss.id)) ?? 0,
         };
       })
       .sort((a, b) => {

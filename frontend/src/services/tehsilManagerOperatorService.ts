@@ -455,6 +455,7 @@ export type EntryChangeLogFilters = {
   date_from?: string;
   date_to?: string;
   limit?: number;
+  offset?: number;
 };
 
 export const listEntryChangeLogs = async (filters: EntryChangeLogFilters = {}) => {
@@ -465,7 +466,12 @@ export const listEntryChangeLogs = async (filters: EntryChangeLogFilters = {}) =
   const response = await api.get(
     `/operator/manager-ops/change-logs${buildQueryString(clean)}`,
   );
-  return response.data as { change_logs: EntryChangeLogRow[] };
+  return response.data as {
+    change_logs: EntryChangeLogRow[];
+    total?: number;
+    limit?: number;
+    offset?: number;
+  };
 };
 
 export const managerOpsRejectWaterLog = async (recordId: string, reason: string) => {

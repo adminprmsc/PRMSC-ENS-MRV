@@ -6,6 +6,7 @@ import {
   MODERATION_REASON_MAX_LENGTH,
   normalizeModerationReason,
   parseModerationListLimit,
+  parseModerationListOffset,
 } from './entry-moderation.rules';
 
 describe('normalizeModerationReason', () => {
@@ -86,6 +87,15 @@ describe('parseModerationListLimit', () => {
   });
   it('accepts a normal value', () => {
     expect(parseModerationListLimit('25')).toBe(25);
+  });
+});
+
+describe('parseModerationListOffset', () => {
+  it.each([undefined, '', 'abc', '-5', null, {}])('defaults to 0 for %p', (v) => {
+    expect(parseModerationListOffset(v)).toBe(0);
+  });
+  it('accepts a normal value', () => {
+    expect(parseModerationListOffset('50')).toBe(50);
   });
 });
 

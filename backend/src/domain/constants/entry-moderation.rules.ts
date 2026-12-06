@@ -89,6 +89,15 @@ export function parseModerationListLimit(raw: unknown): number {
   return Math.min(n, MODERATION_LIST_MAX_LIMIT);
 }
 
+/** Row offset for paged lists: non-negative integer, anything else → 0. */
+export function parseModerationListOffset(raw: unknown): number {
+  const n =
+    typeof raw === 'string' || typeof raw === 'number'
+      ? Number.parseInt(String(raw), 10)
+      : NaN;
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 /** Strict YYYY-MM-DD that is a real calendar day. */
 export function isIsoDay(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value))

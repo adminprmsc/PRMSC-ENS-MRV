@@ -134,6 +134,20 @@ export class TubewellOperatorService {
       record.waterSystemId,
     );
 
+    // A rejection is final: re-submitting would flip the log back to
+    // 'submitted' and put rejected data back into dashboards and analysis.
+    const recordStatus = normalizeWaterSubmissionStatus(record.status);
+    if (recordStatus === SUBMISSION_STATUS_REJECTED) {
+      throw new BadRequestException({
+        error: 'This record was rejected and cannot be resubmitted',
+      });
+    }
+    if (!WATER_LOG_OPERATOR_EDITABLE.has(recordStatus)) {
+      throw new BadRequestException({
+        error: 'Only drafted or reverted_back rows can be submitted',
+      });
+    }
+
     record.signed = true;
     record.signatureSvgSnapshot = this.signatureSvgOrNone(currentUser);
 
@@ -152,12 +166,15 @@ export class TubewellOperatorService {
           error: 'This record is already accepted',
         });
       }
+      if (submission.status === SUBMISSION_STATUS_REJECTED) {
+        throw new BadRequestException({
+          error: 'This record was rejected and cannot be resubmitted',
+        });
+      }
       if (
-        ![
-          SUBMISSION_STATUS_REJECTED,
-          SUBMISSION_STATUS_REVERTED_BACK,
-          SUBMISSION_STATUS_DRAFTED,
-        ].includes(submission.status)
+        ![SUBMISSION_STATUS_REVERTED_BACK, SUBMISSION_STATUS_DRAFTED].includes(
+          submission.status,
+        )
       ) {
         throw new BadRequestException({
           error: `Cannot resubmit from status ${submission.status}`,

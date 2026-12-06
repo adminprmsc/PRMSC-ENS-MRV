@@ -94,6 +94,7 @@ export class ManagerOperationsController {
       date_from?: string;
       date_to?: string;
       limit?: string;
+      offset?: string;
     },
   ) {
     return this.respond(this.moderation.listChangeLogs(this.jwt(req), query));

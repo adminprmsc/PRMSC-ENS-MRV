@@ -108,13 +108,43 @@ function statusBadge(logged: boolean) {
   );
 }
 
+const COUNT_TONE = {
+  accepted: "text-emerald-700",
+  pending: "text-sky-700",
+  rejected: "text-rose-700",
+  deleted: "text-slate-600",
+} as const;
+
+function countCell(value: number, tone: keyof typeof COUNT_TONE) {
+  return (
+    <span
+      className={`font-mono tabular-nums ${value > 0 ? COUNT_TONE[tone] : "text-muted-foreground"}`}
+    >
+      {value}
+    </span>
+  );
+}
+
+function waterStatusSummary(s: WaterGridRow["log_status"]): string {
+  return [
+    `${s.accepted} accepted`,
+    `${s.pending} pending`,
+    s.drafted ? `${s.drafted} draft` : null,
+    s.reverted_back ? `${s.reverted_back} reverted` : null,
+    `${s.rejected} rejected`,
+    `${s.deleted} deleted`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function WaterSiteDetails({ row }: { row: WaterGridRow }) {
   const progressHint = Math.min(100, row.days_logged * 10);
   const progress = row.logged ? Math.max(progressHint, 8) : 0;
   return (
     <DetailTile
       title="Daily logging"
-      summary={`${row.days_logged}d logged · ${row.logs_count} submissions`}
+      summary={`${row.days_logged}d logged · ${row.logs_count} logs (excl. rejected)`}
       badge={statusBadge(row.logged)}
       progress={progress}
       progressHint={`${progress}% period progress`}
@@ -127,6 +157,11 @@ function WaterSiteDetails({ row }: { row: WaterGridRow }) {
             [row.village, row.settlement, row.tehsil]
               .filter(Boolean)
               .join(" · ") || "—",
+        },
+        {
+          label: "Log review",
+          value: waterStatusSummary(row.log_status),
+          className: "sm:col-span-2",
         },
         {
           label: "Last log",
@@ -174,6 +209,10 @@ function SolarSiteDetails({ row }: { row: SolarGridRow }) {
             [row.village, row.settlement, row.tehsil]
               .filter(Boolean)
               .join(" · ") || "—",
+        },
+        {
+          label: "Deleted entries",
+          value: String(row.deleted_logs),
         },
         {
           label: "Last period",
@@ -400,6 +439,34 @@ const ExecutiveSitesProgress = () => {
         meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
       },
       {
+        id: "accepted_logs",
+        header: "Accepted",
+        accessorFn: (row) => row.log_status.accepted,
+        cell: ({ row }) => countCell(row.original.log_status.accepted, "accepted"),
+        meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
+      },
+      {
+        id: "pending_logs",
+        header: "Pending",
+        accessorFn: (row) => row.log_status.pending,
+        cell: ({ row }) => countCell(row.original.log_status.pending, "pending"),
+        meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
+      },
+      {
+        id: "rejected_logs",
+        header: "Rejected",
+        accessorFn: (row) => row.log_status.rejected,
+        cell: ({ row }) => countCell(row.original.log_status.rejected, "rejected"),
+        meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
+      },
+      {
+        id: "deleted_logs",
+        header: "Deleted",
+        accessorFn: (row) => row.log_status.deleted,
+        cell: ({ row }) => countCell(row.original.log_status.deleted, "deleted"),
+        meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
+      },
+      {
         accessorKey: "lastLogLabel",
         header: "Last log",
         meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
@@ -496,6 +563,12 @@ const ExecutiveSitesProgress = () => {
         cell: ({ getValue }) => (
           <span className="font-mono tabular-nums">{String(getValue())}</span>
         ),
+        meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
+      },
+      {
+        accessorKey: "deleted_logs",
+        header: "Deleted",
+        cell: ({ row }) => countCell(row.original.deleted_logs, "deleted"),
         meta: { filterVariant: "none" } satisfies DataGridColumnMeta,
       },
       {
@@ -716,7 +789,7 @@ const ExecutiveSitesProgress = () => {
 
         <TabsContent value="water" className="mt-0 w-full min-w-0 space-y-3">
           {loading ? (
-            <DataGridSkeleton rows={10} columns={8} />
+            <DataGridSkeleton rows={10} columns={12} />
           ) : (
             <DataGrid
               title="Water systems progress"
@@ -732,7 +805,7 @@ const ExecutiveSitesProgress = () => {
 
         <TabsContent value="solar" className="mt-0 w-full min-w-0 space-y-3">
           {loading ? (
-            <DataGridSkeleton rows={10} columns={7} />
+            <DataGridSkeleton rows={10} columns={8} />
           ) : (
             <DataGrid
               title="Solar sites progress"
