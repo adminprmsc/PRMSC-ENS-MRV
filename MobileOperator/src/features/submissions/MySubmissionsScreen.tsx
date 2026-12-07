@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatPakistanDateTimeMedium, getPakistanDayStartMs } from '../../utils/pakistanTime';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   FlatList,
@@ -21,6 +21,7 @@ import {
 } from 'lucide-react-native';
 
 import { getMySubmissions } from '../../api/operator';
+import { useAppRefresh } from '../../lib/appRefresh';
 import { getApiErrorMessage } from '../../lib/api-error';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert';
 import { Badge } from '../../components/ui/badge';
@@ -149,8 +150,13 @@ export function MySubmissionsScreen() {
 
   useEffect(() => {
     setLoading(true);
-    load();
-  }, [load]);
+  }, [status]);
+  useFocusEffect(
+    useCallback(() => {
+      load();
+    }, [load]),
+  );
+  useAppRefresh(load, true);
 
   const onRefresh = () => {
     setRefreshing(true);

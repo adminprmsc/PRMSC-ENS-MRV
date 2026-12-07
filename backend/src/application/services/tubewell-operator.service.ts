@@ -6,6 +6,7 @@ import {
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import { maxExpectedMeterIncreaseM3 } from '../../domain/constants/meter-jump.rules';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Not, Repository, SelectQueryBuilder } from 'typeorm';
 import { WaterSystem } from '../../infrastructure/database/entities/water-system.entity';
@@ -52,6 +53,10 @@ import { PumpTimesService } from './pump-times.service';
 import { OperatorHelpersService } from './operator-helpers.service';
 import { TehsilAccessService } from './tehsil-access.service';
 import { RbacService } from './rbac.service';
+
+type OverlapFix = NonNullable<
+  Awaited<ReturnType<WaterMeterVolumeService['removeOverlapWithNextLog']>>
+>;
 
 @Injectable()
 export class TubewellOperatorService {
@@ -148,6 +153,22 @@ export class TubewellOperatorService {
       });
     }
 
+    // Neighbouring logs may have changed since this reading was entered.
+    if (record.meterReadingEnd != null) {
+      try {
+        await this.waterMeterVolumeService.applyBulkMeterFields({
+          record,
+          waterSystemId: String(record.waterSystemId),
+          noBulkMeterInstalled: false,
+          meterReadingEnd: record.meterReadingEnd,
+          meterReadingStart: record.meterReadingStart,
+          excludeRecordId: String(record.id),
+        });
+      } catch (ve) {
+        this.throwBulkMeterError(ve);
+      }
+    }
+
     record.signed = true;
     record.signatureSvgSnapshot = this.signatureSvgOrNone(currentUser);
 
@@ -198,7 +219,7 @@ export class TubewellOperatorService {
     }
 
     record.status = SUBMISSION_STATUS_SUBMITTED;
-    await this.waterLogRepo.save(record);
+    await this.saveSubmittedLog(record, currentUser);
 
     await this.workflowService.logVerificationAction(
       submission.id,
@@ -688,6 +709,7 @@ export class TubewellOperatorService {
       system_id?: string;
       exclude_record_id?: string;
       log_date?: string;
+      pump_start_time?: string;
       pump_end_time?: string;
     },
   ) {
@@ -699,6 +721,7 @@ export class TubewellOperatorService {
       system_id: systemId,
       exclude_record_id: excludeRecordIdRaw,
       log_date: logDateRaw,
+      pump_start_time: pumpStartRaw,
       pump_end_time: pumpEndRaw,
     } = query;
 
@@ -760,6 +783,11 @@ export class TubewellOperatorService {
       parsedLogDate = parsed;
     }
 
+    // Optional: only used to recognise a run that crossed midnight.
+    const parsedPumpStart = pumpStartRaw
+      ? this.pumpTimesService.parseTimeOfDay(pumpStartRaw)
+      : null;
+
     if (pumpEndRaw) {
       const parsedEnd = this.pumpTimesService.parseTimeOfDay(pumpEndRaw);
       if (parsedEnd === null) {
@@ -768,9 +796,14 @@ export class TubewellOperatorService {
       parsedPumpEnd = parsedEnd;
     }
 
-    const prevEnd =
-      await this.waterMeterVolumeService.getLatestSubmittedMeterReadingEnd(
+    const { previous, previousEnd, nextEnd } =
+      await this.waterMeterVolumeService.getMeterNeighbours(
         String(system.id),
+        {
+          logDate: parsedLogDate,
+          pumpStartTime: parsedPumpStart,
+          pumpEndTime: parsedPumpEnd,
+        },
         excludeRecordId,
       );
 
@@ -795,9 +828,15 @@ export class TubewellOperatorService {
     return {
       bulk_meter_installed: true,
       requires_bulk_meter_log: requiresBulkMeterLog,
-      previous_meter_reading_end: prevEnd,
-      has_submitted_meter_end: prevEnd !== null,
-      is_first_bulk_meter_log: priorCount === 0,
+      previous_meter_reading_end: previousEnd,
+      next_meter_reading_end: nextEnd,
+      has_submitted_meter_end: previousEnd !== null,
+      max_expected_increase_m3: maxExpectedMeterIncreaseM3({
+        pumpFlowRate: system.pumpFlowRate,
+        previousLogDate: previous?.logDate,
+        logDate: parsedLogDate,
+      }),
+      is_first_bulk_meter_log: previousEnd === null,
       prior_log_count: priorCount,
       water_system_id: String(system.id),
     };
@@ -1011,7 +1050,7 @@ export class TubewellOperatorService {
             error: `day must be between 1 and ${last}`,
           });
         }
-        record.logDate = new Date(yi, mi - 1, di);
+        record.logDate = new Date(Date.UTC(yi, mi - 1, di));
       } catch (e) {
         if (e instanceof HttpException) throw e;
         throw new BadRequestException({
@@ -1211,7 +1250,7 @@ export class TubewellOperatorService {
       }
     }
 
-    await this.waterLogRepo.save(record);
+    await this.saveSubmittedLog(record, u!);
 
     return {
       message: 'Data submitted for verification',
@@ -1396,6 +1435,8 @@ export class TubewellOperatorService {
       notifyDetails: string;
       tehsil: string;
     }> = [];
+
+    const overlapFixes: OverlapFix[] = [];
 
     const opUser = await this.userService.getUserById(userId);
 
@@ -1621,7 +1662,7 @@ export class TubewellOperatorService {
 
             let logD: Date;
             try {
-              logD = new Date(yi, mi - 1, day);
+              logD = new Date(Date.UTC(yi, mi - 1, day));
             } catch {
               errors.push(`Row ${i + 1}: invalid log date`);
               throw new Error('invalid date');
@@ -1702,6 +1743,7 @@ export class TubewellOperatorService {
             try {
               await this.waterMeterVolumeService.applyBulkMeterFields({
                 record: newRecord,
+                repo: waterLogRepo,
                 waterSystemId: String(system.id),
                 noBulkMeterInstalled,
                 meterReadingEnd: meterEnd,
@@ -1717,6 +1759,12 @@ export class TubewellOperatorService {
             savedRecordIds.push(String(saved.id));
 
             if (status === SUBMISSION_STATUS_SUBMITTED) {
+              const overlap =
+                await this.waterMeterVolumeService.removeOverlapWithNextLog(
+                  saved,
+                  waterLogRepo,
+                );
+              if (overlap) overlapFixes.push(overlap);
               const rec = saved;
               const recordIdToLink = String(rec.id);
               const existingSub = await submissionRepo.findOne({
@@ -1798,6 +1846,9 @@ export class TubewellOperatorService {
       }
     });
 
+    for (const fix of overlapFixes) {
+      await this.auditOverlapFix(fix, opUser!);
+    }
     for (const workflow of postSubmitWorkflows) {
       await this.workflowService.logVerificationAction(
         workflow.submissionId,
@@ -1822,6 +1873,37 @@ export class TubewellOperatorService {
   }
 
   // ── Private helpers ──────────────────────────────────────────────────────
+
+  /** Save a newly submitted log and stop the next log re-counting its water. */
+  private async saveSubmittedLog(
+    record: WaterEnergyLoggingDaily,
+    actor: User,
+  ): Promise<void> {
+    const fix = await this.dataSource.transaction(async (manager) => {
+      const repo = manager.getRepository(WaterEnergyLoggingDaily);
+      await repo.save(record);
+      return this.waterMeterVolumeService.removeOverlapWithNextLog(
+        record,
+        repo,
+      );
+    });
+    if (fix) await this.auditOverlapFix(fix, actor);
+  }
+
+  private async auditOverlapFix(fix: OverlapFix, actor: User): Promise<void> {
+    const sub = await this.submissionRepo.findOne({
+      where: { recordId: String(fix.log.id) },
+    });
+    if (!sub) return;
+    await this.workflowService.logVerificationAction(
+      sub.id,
+      'meter_start_adjusted',
+      actor.id,
+      this.rbac.userRoleCode(actor),
+      `Meter start changed automatically from ${fix.oldStart ?? 'none'} to ${fix.newStart} m³ ` +
+        `(water pumped is now ${fix.log.totalWaterPumped} m³) because an earlier log was submitted.`,
+    );
+  }
 
   private async resolveNoBulkMeterForLog(
     system: WaterSystem,
@@ -2038,11 +2120,11 @@ export class TubewellOperatorService {
     const y = Number(match[1]);
     const m = Number(match[2]);
     const d = Number(match[3]);
-    const dt = new Date(y, m - 1, d);
+    const dt = new Date(Date.UTC(y, m - 1, d));
     if (
-      dt.getFullYear() !== y ||
-      dt.getMonth() !== m - 1 ||
-      dt.getDate() !== d
+      dt.getUTCFullYear() !== y ||
+      dt.getUTCMonth() !== m - 1 ||
+      dt.getUTCDate() !== d
     ) {
       return null;
     }

@@ -5,7 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../auth/AuthContext';
 import {
   AppDrawerProvider,
-  AppHeaderAvatar,
+  AppHeaderRight,
   AppHeaderLeft,
   AppHeaderTitle,
 } from './AppDrawer';
@@ -23,7 +23,8 @@ import { SubmissionDetailScreen } from '../features/submissions/SubmissionDetail
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const headerLeft = () => <AppHeaderLeft />;
-const headerRight = () => <AppHeaderAvatar />;
+const headerRight = () => <AppHeaderRight canRefresh />;
+const headerRightPlain = () => <AppHeaderRight canRefresh={false} />;
 const headerTitle = () => <AppHeaderTitle />;
 
 export function RootNavigator() {
@@ -93,7 +94,7 @@ export function RootNavigator() {
               <Stack.Screen
                 name="Signature"
                 component={SignatureScreen}
-                options={{ title: 'Signature' }}
+                options={{ title: 'Signature', headerRight: headerRightPlain }}
               />
               <Stack.Screen
                 name="MySubmissions"

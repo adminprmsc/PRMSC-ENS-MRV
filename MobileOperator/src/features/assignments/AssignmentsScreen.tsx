@@ -4,6 +4,8 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  RefreshControl,
+  ScrollView,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -11,6 +13,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { getWaterSystems } from '../../api/operator';
+import { useAppRefresh } from '../../lib/appRefresh';
 import { getApiErrorMessage } from '../../lib/api-error';
 import type { RootStackParamList } from '../../navigation/types';
 import { Card, CardContent } from '../../components/ui/card';
@@ -57,8 +60,9 @@ export function AssignmentsScreen({ navigation }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const [refreshing, setRefreshing] = useState(false);
+
   const load = useCallback(async () => {
-    setLoading(true);
     setError('');
     try {
       const raw = (await getWaterSystems()) as unknown[];
@@ -83,6 +87,17 @@ export function AssignmentsScreen({ navigation }: Props) {
       load();
     }, [load]),
   );
+  useAppRefresh(load, true);
+
+  const refreshControl = (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={() => {
+        setRefreshing(true);
+        load().finally(() => setRefreshing(false));
+      }}
+    />
+  );
 
   return (
     <KeyboardAvoidingView
@@ -102,30 +117,41 @@ export function AssignmentsScreen({ navigation }: Props) {
             </Text>
 
             {error ? (
-              <Card className="border-destructive/40">
-                <CardContent className="py-4">
-                  <Text className="text-destructive text-sm">{error}</Text>
-                  <Pressable onPress={load} className="mt-3">
-                    <Text className="text-primary font-semibold">
-                      Try again
-                    </Text>
-                  </Pressable>
-                </CardContent>
-              </Card>
+              <ScrollView refreshControl={refreshControl}>
+                <Card className="border-destructive/40">
+                  <CardContent className="py-4">
+                    <Text className="text-destructive text-sm">{error}</Text>
+                    <Pressable
+                      onPress={() => {
+                        setLoading(true);
+                        load();
+                      }}
+                      className="mt-3"
+                    >
+                      <Text className="text-primary font-semibold">
+                        Try again
+                      </Text>
+                    </Pressable>
+                  </CardContent>
+                </Card>
+              </ScrollView>
             ) : items.length === 0 ? (
-              <Card>
-                <CardContent className="py-6">
-                  <Text className="text-foreground text-center font-medium">
-                    No assigned water systems found.
-                  </Text>
-                  <Text className="text-muted-foreground mt-2 text-center text-sm">
-                    Ask your Tehsil Manager to assign a water system to your
-                    account.
-                  </Text>
-                </CardContent>
-              </Card>
+              <ScrollView refreshControl={refreshControl}>
+                <Card>
+                  <CardContent className="py-6">
+                    <Text className="text-foreground text-center font-medium">
+                      No assigned water systems found.
+                    </Text>
+                    <Text className="text-muted-foreground mt-2 text-center text-sm">
+                      Ask your Tehsil Manager to assign a water system to your
+                      account.
+                    </Text>
+                  </CardContent>
+                </Card>
+              </ScrollView>
             ) : (
               <FlatList
+                refreshControl={refreshControl}
                 style={{ flex: 1 }}
                 data={items}
                 keyExtractor={(item, index) => `${item.id}-${index}`}

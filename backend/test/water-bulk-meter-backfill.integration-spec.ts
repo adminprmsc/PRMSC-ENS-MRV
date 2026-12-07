@@ -11,10 +11,7 @@ import { User } from '../src/infrastructure/database/entities/user.entity';
 import { UserWaterSystem } from '../src/infrastructure/database/entities/user-water-system.entity';
 import { WaterEnergyLoggingDaily } from '../src/infrastructure/database/entities/water-energy-logging-daily.entity';
 import { WaterSystem } from '../src/infrastructure/database/entities/water-system.entity';
-import {
-  integrationDatabaseUrl,
-  isPostgresReachable,
-} from './integration-env';
+import { integrationDatabaseUrl, isPostgresReachable } from './integration-env';
 
 /** Tubewell operator role id (seed / InitialSchema). */
 const TUBEWELL_OPERATOR_ROLE_ID = 'f1111111-1111-4111-a111-111111111101';
@@ -268,5 +265,189 @@ describe('Water bulk meter backfill (Postgres integration)', () => {
         ],
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  // ── Correcting an older log after newer ones exist ───────────────────────
+
+  describe('late and corrected logs', () => {
+    const repo = () => dataSource.getRepository(WaterEnergyLoggingDaily);
+    const get = (id: string) => repo().findOneByOrFail({ id });
+
+    async function submit(
+      day: number,
+      end: number,
+      times: [string, string] = ['08:00:00', '10:00:00'],
+      status = 'submitted',
+    ): Promise<string> {
+      const res = await tubewellOperator.saveWaterSupplyData(operatorUserId, {
+        year: 2026,
+        status,
+        data: [
+          {
+            system_id: waterSystemId,
+            tehsil,
+            village,
+            settlement: '',
+            monthlyData: [
+              {
+                month: 6,
+                day,
+                pump_start_time: times[0],
+                pump_end_time: times[1],
+                meter_reading_end: end,
+              },
+            ],
+          },
+        ],
+      });
+      const id = String(res.record_ids[0]);
+      createdLogIds.push(id);
+      return id;
+    }
+
+    async function revert(id: string) {
+      await repo().update({ id }, { status: 'reverted_back' });
+      await dataSource
+        .getRepository(Submission)
+        .update({ recordId: id }, { status: 'reverted_back' });
+    }
+
+    async function resubmit(id: string, end: number) {
+      await tubewellOperator.updateWaterDraft(operatorUserId, id, {
+        meter_reading_end: end,
+        meter_reading_start: 1, // stale value an older app may send
+      });
+      await tubewellOperator.submitWaterDraft(operatorUserId, id);
+    }
+
+    const figures = async (id: string) => {
+      const l = await get(id);
+      return [l.meterReadingStart, l.meterReadingEnd, l.totalWaterPumped];
+    };
+
+    let a = '';
+    let b = '';
+
+    it('stores the calendar day the operator chose', async () => {
+      if (skipIfNoDb()) return;
+      a = await submit(10, 1500); // previous log: 4 Jun, 1000
+      const [row] = await dataSource.query<{ d: string }[]>(
+        'SELECT log_date::text AS d FROM water_energy_logging_daily WHERE id = $1',
+        [a],
+      );
+      expect(row.d).toBe('2026-06-10');
+      expect(await figures(a)).toEqual([1000, 1500, 500]);
+    });
+
+    it('corrects a reverted log although a newer log exists, counting water once', async () => {
+      if (skipIfNoDb()) return;
+      await revert(a);
+      b = await submit(12, 1300); // below the wrong 1500; covers A's water too
+      expect(await figures(b)).toEqual([1000, 1300, 300]);
+
+      await resubmit(a, 1200);
+      expect((await get(a)).status).toBe('submitted');
+      expect(await figures(a)).toEqual([1000, 1200, 200]);
+      expect(await figures(b)).toEqual([1200, 1300, 100]); // 200 + 100 = 300
+
+      const trail = await dataSource.query<{ comment: string }[]>(
+        `SELECT v.comment FROM verification_logs v JOIN submissions s ON s.id = v.submission_id
+         WHERE s.record_id = $1 AND v.action_type = 'meter_start_adjusted'`,
+        [b],
+      );
+      expect(trail).toHaveLength(1);
+      expect(trail[0].comment).toContain('from 1000 to 1200');
+    });
+
+    it.each([1000, 1300, 999, 1301])(
+      'refuses a correction to %d, outside its neighbours',
+      async (end) => {
+        if (skipIfNoDb()) return;
+        await revert(a);
+        await expect(resubmit(a, end)).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+        expect((await get(a)).status).toBe('reverted_back');
+        await resubmit(a, 1200);
+        expect(await figures(b)).toEqual([1200, 1300, 100]);
+      },
+    );
+
+    it('never increases the next log when a correction goes down', async () => {
+      if (skipIfNoDb()) return;
+      await revert(a);
+      await resubmit(a, 1150);
+      expect(await figures(a)).toEqual([1000, 1150, 150]);
+      expect(await figures(b)).toEqual([1200, 1300, 100]);
+    });
+
+    it('a late draft changes nothing until it is submitted', async () => {
+      if (skipIfNoDb()) return;
+      const d = await submit(11, 1250, ['08:00:00', '10:00:00'], 'drafted');
+      expect(await figures(b)).toEqual([1200, 1300, 100]);
+      await tubewellOperator.submitWaterDraft(operatorUserId, d);
+      expect(await figures(d)).toEqual([1150, 1250, 100]);
+      expect(await figures(b)).toEqual([1250, 1300, 50]);
+    });
+
+    it('orders an overnight run after the same day’s daytime run', async () => {
+      if (skipIfNoDb()) return;
+      const n = await submit(12, 1400, ['22:00:00', '02:00:00']);
+      expect(await figures(n)).toEqual([1300, 1400, 100]);
+      const ctx = await tubewellOperator.getWaterMeterContext(operatorUserId, {
+        system_id: waterSystemId,
+        log_date: '2026-06-12',
+        pump_start_time: '21:00:00',
+        pump_end_time: '01:00:00',
+      });
+      expect(ctx.previous_meter_reading_end).toBe(1300);
+      expect(ctx).toHaveProperty('next_meter_reading_end', 1400);
+    });
+
+    it('tells the app the limits for the chosen date', async () => {
+      if (skipIfNoDb()) return;
+      const ctx = (log_date?: string) =>
+        tubewellOperator.getWaterMeterContext(operatorUserId, {
+          system_id: waterSystemId,
+          log_date,
+        });
+      expect(await ctx('2026-06-05')).toMatchObject({
+        previous_meter_reading_end: 1000,
+        next_meter_reading_end: 1150,
+        is_first_bulk_meter_log: false,
+      });
+      expect(await ctx('2026-06-01')).toMatchObject({
+        previous_meter_reading_end: null,
+        next_meter_reading_end: 1000,
+        is_first_bulk_meter_log: true,
+      });
+      expect(await ctx()).toMatchObject({
+        previous_meter_reading_end: 1400,
+        next_meter_reading_end: null,
+      });
+    });
+
+    it('a rejected neighbour sets no limit', async () => {
+      if (skipIfNoDb()) return;
+      const bad = await submit(20, 4878621);
+      await expect(submit(21, 1450)).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await repo().update({ id: bad }, { status: 'rejected' });
+      const ok = await submit(21, 1450);
+      expect(await figures(ok)).toEqual([1400, 1450, 50]);
+    });
+
+    it('re-checks the reading when submitted from the web', async () => {
+      if (skipIfNoDb()) return;
+      await revert(a);
+      await repo().update({ id: a }, { meterReadingEnd: 1275 });
+      await expect(
+        tubewellOperator.submitDataForVerification(operatorUserId, {
+          record_id: a,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect((await get(a)).status).toBe('reverted_back');
+    });
   });
 });

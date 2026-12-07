@@ -5,6 +5,7 @@ import { DashboardService } from './dashboard.service';
 import { EmailService } from './email.service';
 import { EntryModerationService } from './entry-moderation.service';
 import { GeographyService } from './geography.service';
+import { MobileAppService } from './mobile-app.service';
 import { NotificationsService } from './notifications.service';
 import { OperatorHelpersService } from './operator-helpers.service';
 import { PumpTimesService } from './pump-times.service';
@@ -29,6 +30,7 @@ const SERVICES = [
   EntryModerationService,
   GeographyService,
   LocationsService,
+  MobileAppService,
   NotificationsService,
   OperatorHelpersService,
   PumpTimesService,

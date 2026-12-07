@@ -41,6 +41,34 @@ export const DEFAULT_ANNOUNCE_DAYS = 30;
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    id: '2026-12-mobile-app-publishing',
+    version: '2026.12.3',
+    date: '2026-12-07',
+    title: 'Publish the mobile app and share one download link',
+    category: 'feature',
+    audiences: [SUPER_ADMIN],
+    summary:
+      'Manager Operations can upload a new version of the operator mobile app and share one link. The link always downloads the latest version.',
+    highlights: [
+      'New "Mobile app" page: upload an APK with a version number and notes.',
+      'One download link that never changes, with Copy and WhatsApp buttons. No sign-in is needed to download.',
+      'Withdraw a faulty version and the link goes back to the one before it.',
+    ],
+    training: [
+      {
+        title: 'Publish a new version (Manager Operations)',
+        steps: [
+          'Open Team → Mobile app.',
+          'Choose the APK file, enter its version and what changed, then click Publish.',
+          'Click Copy link or WhatsApp and send it to your team.',
+        ],
+      },
+    ],
+    links: {
+      [SUPER_ADMIN]: { label: 'Open Mobile app', path: '/hq/mobile-app' },
+    },
+  },
+  {
     id: '2026-12-solar-no-green-meter',
     version: '2026.12.2',
     date: '2026-12-06',

@@ -53,6 +53,8 @@ import HqSolarRecordViewPage from "./pages/executive/HqSolarRecordViewPage";
 import HqWaterSystemDetailPage from "./pages/executive/HqWaterSystemDetailPage";
 import HqSolarSiteDetailPage from "./pages/executive/HqSolarSiteDetailPage";
 import HqSitesTechInfoPage from "./pages/executive/HqSitesTechInfoPage";
+import MobileAppPage from "./pages/executive/MobileAppPage";
+import MobileAppDownloadPage from "./pages/MobileAppDownloadPage";
 import EntryChangeHistoryPage from "./pages/executive/EntryChangeHistoryPage";
 import TehsilManagerDashboard from "./pages/tehsil/dashboard/TehsilManagerDashboard";
 import LoggingCompliance from "./pages/tehsil/logging/LoggingCompliance";
@@ -137,6 +139,7 @@ function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/app" element={<MobileAppDownloadPage />} />
           <Route path="/register" element={<Navigate to="/login" replace />} />
 
           <Route path="/" element={<RootRedirect />} />
@@ -275,6 +278,14 @@ function App() {
               element={
                 <ProtectedRoute allowedRoles={[...EXECUTIVE_ROLES]}>
                   <EntryChangeHistoryPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/hq/mobile-app"
+              element={
+                <ProtectedRoute allowedRoles={[...EXECUTIVE_ROLES]}>
+                  <MobileAppPage />
                 </ProtectedRoute>
               }
             />

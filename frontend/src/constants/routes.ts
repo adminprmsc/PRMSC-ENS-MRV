@@ -59,6 +59,8 @@ export const hqRoutes = {
   deleteRequests: `${HQ_DASHBOARD}/delete-requests`,
   /** Rejected / deleted approved entries (Manager Operations overrides). */
   changeHistory: `${HQ_DASHBOARD}/change-history`,
+  /** Publish the operator app and share its download link. */
+  mobileApp: `${HQ_DASHBOARD}/mobile-app`,
   /** Villages, settlements and population for assigned tehsils. */
   geography: `${HQ_DASHBOARD}/geography`,
   waterAnalysis: `${HQ_DASHBOARD}/water`,
@@ -71,6 +73,12 @@ export const hqRoutes = {
     `${HQ_DASHBOARD}/submissions/${encodeURIComponent(id)}`,
   solarRecordDetails: (id: string) =>
     `${HQ_DASHBOARD}/solar-records/${encodeURIComponent(id)}`,
+} as const;
+
+/** Public pages (no sign-in) */
+export const publicRoutes = {
+  /** Operator app download: shared with the team, so never change it. */
+  mobileApp: "/app",
 } as const;
 
 /** Public auth flows */

@@ -28,6 +28,7 @@ import {
   X,
   History,
   Settings,
+  Smartphone,
   Sparkles,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
@@ -283,6 +284,16 @@ const MainLayout = () => {
             path: hqRoutes.solarAnalysis,
             icon: <Sun className="size-4 shrink-0 opacity-90" />,
             label: "Solar analysis",
+          },
+        ],
+      });
+      sections.push({
+        title: "Team",
+        items: [
+          {
+            path: hqRoutes.mobileApp,
+            icon: <Smartphone className="size-4 shrink-0 opacity-90" />,
+            label: "Mobile app",
           },
         ],
       });

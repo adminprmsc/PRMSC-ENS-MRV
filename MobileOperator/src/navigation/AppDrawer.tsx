@@ -8,6 +8,8 @@ import React, {
   useState,
 } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Animated,
   Easing,
   Modal,
@@ -29,11 +31,14 @@ import {
   LogOut,
   Menu,
   PenLine,
+  RefreshCw,
   X,
 } from 'lucide-react-native';
 
 import { useAuth } from '../auth/AuthContext';
 import type { AuthUser } from '../types/auth';
+import { refreshVisibleScreen } from '../lib/appRefresh';
+import { isOnline } from '../offline/queue';
 import { navigationRef } from './navigationRef';
 
 function initialsFromUser(user: AuthUser | null | undefined): string {
@@ -353,8 +358,55 @@ export function AppHeaderTitle() {
   );
 }
 
+/** Fetches the latest data for the screen being shown. */
+function AppHeaderRefresh() {
+  const [busy, setBusy] = useState(false);
+  const onPress = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      if (!(await isOnline().catch(() => false))) {
+        Alert.alert(
+          'No internet',
+          'Connect to the internet to get the latest data.',
+        );
+        return;
+      }
+      await refreshVisibleScreen();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={busy}
+      accessibilityRole="button"
+      accessibilityLabel="Refresh"
+      accessibilityState={{ busy }}
+      hitSlop={{ top: 12, bottom: 12, left: 8, right: 4 }}
+      style={styles.headerRefreshBtn}
+    >
+      {busy ? (
+        <ActivityIndicator size="small" color="#0f172a" />
+      ) : (
+        <RefreshCw color="#0f172a" size={20} strokeWidth={2.25} />
+      )}
+    </Pressable>
+  );
+}
+
+export function AppHeaderRight({ canRefresh }: { canRefresh: boolean }) {
+  return (
+    <View style={styles.headerRight}>
+      {canRefresh ? <AppHeaderRefresh /> : null}
+      <AppHeaderAvatar />
+    </View>
+  );
+}
+
 /** Initials avatar + corner connectivity badge (green dot online, grey cross offline). */
-export function AppHeaderAvatar() {
+function AppHeaderAvatar() {
   const { user } = useAuth();
   const [online, setOnline] = useState(true);
   useEffect(() => {
@@ -416,6 +468,13 @@ const styles = StyleSheet.create({
   headerAvatarOuter: {
     position: 'relative',
     marginRight: 8,
+  },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerRefreshBtn: {
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerMenuBtn: {
     paddingLeft: 4,

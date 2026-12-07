@@ -261,9 +261,13 @@ export type WaterMeterContext = {
   bulk_meter_installed?: boolean;
   /** When false, log date is before bulk-meter readings — pump times only (OHR-style backfill). */
   requires_bulk_meter_log?: boolean;
-  /** Highest submitted meter_reading_end on this system (cumulative pump-stop reading). */
+  /** Reading of the log just before this date and time. */
   previous_meter_reading_end?: number | null;
+  /** Reading of the log just after it; this log must stay below. */
+  next_meter_reading_end?: number | null;
   has_submitted_meter_end?: boolean;
+  /** Largest plausible rise since the previous reading; ask to confirm above it. */
+  max_expected_increase_m3?: number | null;
   is_first_bulk_meter_log?: boolean;
   prior_log_count?: number;
   water_system_id?: string;
@@ -275,6 +279,7 @@ export async function getWaterMeterContext(filters: {
   settlement?: string;
   systemId?: string | number;
   logDate?: string;
+  pumpStartTime?: string;
   pumpEndTime?: string;
   excludeRecordId?: string;
 }): Promise<WaterMeterContext> {
@@ -287,6 +292,7 @@ export async function getWaterMeterContext(filters: {
     if (filters.settlement) params.set('settlement', filters.settlement);
   }
   if (filters.logDate) params.set('log_date', filters.logDate);
+  if (filters.pumpStartTime) params.set('pump_start_time', filters.pumpStartTime);
   if (filters.pumpEndTime) params.set('pump_end_time', filters.pumpEndTime);
   if (filters.excludeRecordId) {
     params.set('exclude_record_id', filters.excludeRecordId);

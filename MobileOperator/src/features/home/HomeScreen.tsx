@@ -1,6 +1,12 @@
 import React, { useEffect } from 'react';
 import { formatPakistanDateTimeMedium } from '../../utils/pakistanTime';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import NetInfo from '@react-native-community/netinfo';
@@ -25,6 +31,7 @@ import {
 } from '../../components/ui/card';
 import { Separator } from '../../components/ui/separator';
 import { Text } from '../../components/ui/text';
+import { useAppRefresh } from '../../lib/appRefresh';
 import { getApiErrorMessage } from '../../lib/api-error';
 import { HomeAssignmentsLoading } from '../shared/screenSkeletons';
 
@@ -154,12 +161,7 @@ export function HomeScreen({ navigation }: Props) {
     return () => unsub();
   }, [refreshQueueCount, runQueueSync]);
 
-  useFocusEffect(
-    React.useCallback(() => {
-      runQueueSync().catch(() => {});
-      return () => {};
-    }, [runQueueSync]),
-  );
+  const [refreshing, setRefreshing] = React.useState(false);
 
   const loadAssignments = React.useCallback(async () => {
     setAssignmentsLoading(true);
@@ -183,12 +185,50 @@ export function HomeScreen({ navigation }: Props) {
     loadAssignments().catch(() => {});
   }, [loadAssignments]);
 
+  /** Update in place; a failed refresh keeps what is already on screen. */
+  const refreshAll = React.useCallback(async () => {
+    await Promise.all([
+      runQueueSync(),
+      getWaterSystems()
+        .then(systems => {
+          setAssignedSystems(
+            (systems ?? []) as Array<Record<string, unknown>>,
+          );
+          setAssignmentsError('');
+        })
+        .catch(() => {
+          setSyncMessage('Could not refresh. Check your connection.');
+        }),
+    ]);
+  }, [runQueueSync]);
+
+  useAppRefresh(refreshAll, true);
+
+  // Coming back to Home (not the first time it opens) picks up new assignments.
+  const openedOnce = React.useRef(false);
+  useFocusEffect(
+    React.useCallback(() => {
+      if (openedOnce.current) refreshAll().catch(() => {});
+      openedOnce.current = true;
+    }, [refreshAll]),
+  );
+
+  const onPullRefresh = () => {
+    setRefreshing(true);
+    refreshAll()
+      .catch(() => {})
+      .finally(() => setRefreshing(false));
+  };
+
   return (
     <View className="flex-1 bg-muted/30">
       <ScrollView
         className="flex-1"
         contentContainerClassName="p-4 pb-8"
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onPullRefresh} />
+        }
       >
         <Text className="mb-4 text-2xl font-extrabold tracking-tight text-foreground">
           Welcome{user?.name ? `, ${user.name}` : ''}

@@ -23,6 +23,7 @@ import {
   formatMeterM3,
   maxSubmittedMeterEndFromRows,
 } from '../utils/bulkMeter'
+import { confirmMeterJump } from '../utils/confirmMeterJump'
 import type { EvidenceAsset, LogType, QueueItem, WaterLogInput } from '../types/operator'
 import type { RootStackParamList } from '../navigation/types'
 import { createIdempotencyKey, enqueue, findQueueConflict, getQueue, isOnline } from '../offline/queue'
@@ -41,6 +42,7 @@ import {
   uploadEvidenceFile,
 } from '../api/operator'
 import { getApiErrorMessage } from '../lib/api-error'
+import { useAppRefresh } from '../lib/appRefresh'
 import { getSignatureCache, setSignatureCache } from '../lib/signature-cache'
 import { SearchablePickerModal } from './SearchablePickerModal'
 import { DatePickerField } from './DatePickerField'
@@ -175,6 +177,8 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
   const [isFirstBulkMeterLog, setIsFirstBulkMeterLog] = useState(false)
   const [priorLogCount, setPriorLogCount] = useState(0)
   const [previousMeterReadingEnd, setPreviousMeterReadingEnd] = useState<number | null>(null)
+  const [nextMeterReadingEnd, setNextMeterReadingEnd] = useState<number | null>(null)
+  const [maxMeterIncreaseM3, setMaxMeterIncreaseM3] = useState<number | null>(null)
   const [meterContextLoading, setMeterContextLoading] = useState(false)
   const [meterContextError, setMeterContextError] = useState(false)
   const [pumpStartTime, setPumpStartTime] = useState('')
@@ -187,7 +191,8 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
   const [asset, setAsset] = useState<EvidenceAsset | null>(null)
   const [saving, setSaving] = useState(false)
   const [draftSaving, setDraftSaving] = useState(false)
-  const [draftRefreshing, setDraftRefreshing] = useState(false)
+  /** Bumped to re-fetch readings and same-day logs; typed values are kept. */
+  const [refreshKey, setRefreshKey] = useState(0)
   const [online, setOnline] = useState(true)
   const [queueItems, setQueueItems] = useState<QueueItem[]>([])
   const [queuedCount, setQueuedCount] = useState(0)
@@ -290,6 +295,13 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
       refreshQueueState()
     }, [refreshQueueState]),
   )
+
+  const refreshReadings = useCallback(() => {
+    isOnline().then(setOnline).catch(() => setOnline(false))
+    refreshQueueState()
+    setRefreshKey((k) => k + 1)
+  }, [refreshQueueState])
+  useAppRefresh(refreshReadings)
 
   const loadDraftFromServer = async (id: string) => {
     const draft = await getWaterDraftById(id)
@@ -430,6 +442,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
         ? null
         : bulkMeterOrderErrorMessage({
             isFirstBulkMeterLog,
+            nextMeterReadingEnd,
             meterReadingEnd,
             meterReadingStart,
             previousMeterReadingEnd,
@@ -439,6 +452,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
       meterReadingEnd,
       meterReadingStart,
       meterCaptureRequired,
+      nextMeterReadingEnd,
       previousMeterReadingEnd,
     ],
   )
@@ -481,6 +495,8 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
     let cancelled = false
     setMeterContextLoading(true)
     setMeterContextError(false)
+    setMaxMeterIncreaseM3(null)
+    setNextMeterReadingEnd(null)
     ;(async () => {
       const applyFallbackFromRows = async (): Promise<number | null> => {
         const parts = parseIsoToYmd(logDateIso)
@@ -503,7 +519,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
           } else {
             continue
           }
-          const candidate = maxSubmittedMeterEndFromRows(rows)
+          const candidate = maxSubmittedMeterEndFromRows(rows, logDateIso)
           if (candidate != null && (fallback == null || candidate > fallback)) {
             fallback = candidate
           }
@@ -521,6 +537,9 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
           settlement: settlement || undefined,
           systemId: systemId ?? undefined,
           logDate: logDateIso,
+          pumpStartTime: pumpStartTime.trim()
+            ? normalizeTo24hWithSeconds(pumpStartTime)
+            : undefined,
           pumpEndTime: pumpEndForCtx,
           excludeRecordId: activeDraftId ?? undefined,
         })
@@ -533,6 +552,8 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
         const resolvedPrev =
           prev != null && Number.isFinite(prev) ? prev : null
         setPreviousMeterReadingEnd(resolvedPrev)
+        setNextMeterReadingEnd(ctx.next_meter_reading_end ?? null)
+        setMaxMeterIncreaseM3(ctx.max_expected_increase_m3 ?? null)
         setPriorLogCount(
           typeof ctx.prior_log_count === 'number' ? ctx.prior_log_count : 0,
         )
@@ -542,14 +563,6 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
               ? ctx.prior_log_count === 0
               : resolvedPrev == null),
         )
-        if (resolvedPrev == null) {
-          const fallback = await applyFallbackFromRows()
-          if (cancelled) return
-          if (fallback != null) {
-            setPreviousMeterReadingEnd(fallback)
-            setIsFirstBulkMeterLog(false)
-          }
-        }
       } catch {
         if (cancelled) return
         try {
@@ -582,6 +595,8 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
     logDateIso,
     noBulkMeterInstalled,
     pumpEndTime,
+    pumpStartTime,
+    refreshKey,
     settlement,
     systemId,
     tehsil,
@@ -624,7 +639,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
     return () => {
       cancelled = true
     }
-  }, [draftId, logDateIso, settlement, systemId, tehsil, village])
+  }, [draftId, logDateIso, refreshKey, settlement, systemId, tehsil, village])
 
   const openCamera = async () => {
     const res = await launchCamera({ mediaType: 'photo', quality: 0.8 })
@@ -681,6 +696,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
       }
       const meterOrderErr = bulkMeterOrderErrorMessage({
         isFirstBulkMeterLog,
+        nextMeterReadingEnd,
         meterReadingEnd,
         meterReadingStart,
         previousMeterReadingEnd,
@@ -713,6 +729,22 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
     return true
   }
 
+  const confirmReading = async (): Promise<boolean> => {
+    if (!meterCaptureRequired) return true
+    const base = isFirstBulkMeterLog
+      ? isValidNumberInput(meterReadingStart)
+        ? Number(meterReadingStart)
+        : null
+      : previousMeterReadingEnd
+    return confirmMeterJump({
+      meterReadingEnd: isValidNumberInput(meterReadingEnd)
+        ? Number(meterReadingEnd)
+        : null,
+      baseReading: base,
+      maxIncreaseM3: maxMeterIncreaseM3,
+    })
+  }
+
   const onSaveDraft = async () => {
     const ld = logDateIso.trim()
     if (!isValidIsoDate(ld) || !isIsoDatePastOrToday(ld)) {
@@ -739,6 +771,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
     if (meterCaptureRequired && isValidNumberInput(meterReadingEnd)) {
       const meterOrderErr = bulkMeterOrderErrorMessage({
         isFirstBulkMeterLog,
+        nextMeterReadingEnd,
         meterReadingEnd,
         meterReadingStart,
         previousMeterReadingEnd,
@@ -748,6 +781,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
         return
       }
     }
+    if (!(await confirmReading())) return
     setDraftSaving(true)
     try {
       const queue = await getQueue()
@@ -866,6 +900,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
 
   const onSubmit = async () => {
     if (!validate()) return
+    if (!(await confirmReading())) return
     setSaving(true)
     const queueItem = makeQueueItem()
     try {
@@ -943,18 +978,10 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
       <ScrollView
         style={styles.container}
         refreshControl={
-          draftId ? (
-            <RefreshControl
-              refreshing={draftRefreshing}
-              onRefresh={() => {
-                if (!draftId) return
-                setDraftRefreshing(true)
-                loadDraftFromServer(draftId)
-                  .catch(() => {})
-                  .finally(() => setDraftRefreshing(false))
-              }}
-            />
-          ) : undefined
+          <RefreshControl
+            refreshing={refreshKey > 0 && meterContextLoading}
+            onRefresh={refreshReadings}
+          />
         }
         contentContainerStyle={[styles.content, styles.scrollContent]}
         keyboardShouldPersistTaps="handled"
@@ -1102,7 +1129,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
                   ]}
                 >
                   <Text style={styles.meterBaselineTitle}>
-                    Last submitted pump-stop reading (reference)
+                    Previous pump-stop reading (reference)
                   </Text>
                   {meterContextLoading ? (
                     <Text style={styles.meterBaselineHint}>Loading last reading…</Text>
@@ -1123,8 +1150,8 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
                     </>
                   ) : priorLogCount > 0 ? (
                     <Text style={styles.meterBaselineHint}>
-                      Earlier logs exist for this system but none have a pump-stop meter reading
-                      on file. Enter the current cumulative reading at pump stop.
+                      No earlier pump-stop reading before this date and time. Record the initial
+                      reading before pump start below.
                     </Text>
                   ) : (
                     <Text style={styles.meterBaselineHint}>
@@ -1138,7 +1165,7 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
                   <View style={styles.field}>
                     <RequiredLabel>Initial meter reading (before pump start, m³)</RequiredLabel>
                     <Text style={styles.fieldHint}>
-                      First log on this system: record the meter before you start the pump.
+                      No earlier reading: record the meter before you start the pump.
                     </Text>
                     <TextInput
                       value={meterReadingStart}
@@ -1173,6 +1200,12 @@ export function LogEntryForm({ type, draftId, systemId }: Props) {
                       meterReadingOrderError ? styles.inputError : null,
                     ]}
                   />
+                  {nextMeterReadingEnd != null ? (
+                    <Text style={styles.fieldHint}>
+                      A later log already exists, so it must also be less than{' '}
+                      {formatMeterM3(nextMeterReadingEnd)} m³
+                    </Text>
+                  ) : null}
                   {meterReadingOrderError ? (
                     <Text style={styles.fieldError}>{meterReadingOrderError}</Text>
                   ) : null}

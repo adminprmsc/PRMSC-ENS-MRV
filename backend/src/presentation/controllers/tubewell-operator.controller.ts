@@ -165,6 +165,7 @@ export class TubewellOperatorController {
     @Query('exclude_record_id') excludeRecordId?: string,
     @Query('log_date') logDate?: string,
     @Query('pump_end_time') pumpEndTime?: string,
+    @Query('pump_start_time') pumpStartTime?: string,
   ) {
     return this.tubewellOperatorService.getWaterMeterContext(userId, {
       tehsil,
@@ -173,6 +174,7 @@ export class TubewellOperatorController {
       system_id: systemId,
       exclude_record_id: excludeRecordId,
       log_date: logDate,
+      pump_start_time: pumpStartTime,
       pump_end_time: pumpEndTime,
     });
   }

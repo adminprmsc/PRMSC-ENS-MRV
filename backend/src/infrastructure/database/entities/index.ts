@@ -21,6 +21,7 @@ export { EntryChangeLog } from './entry-change-log.entity';
 export { LocationPopulationLog } from './location-population-log.entity';
 export { ReleaseNoteReceipt } from './release-note-receipt.entity';
 export { WaterBulkCutoverLog } from './water-bulk-cutover-log.entity';
+export { MobileAppRelease } from './mobile-app-release.entity';
 
 import { Role } from './role.entity';
 import { User } from './user.entity';
@@ -45,6 +46,7 @@ import { EntryChangeLog } from './entry-change-log.entity';
 import { LocationPopulationLog } from './location-population-log.entity';
 import { ReleaseNoteReceipt } from './release-note-receipt.entity';
 import { WaterBulkCutoverLog } from './water-bulk-cutover-log.entity';
+import { MobileAppRelease } from './mobile-app-release.entity';
 
 export const ALL_ENTITIES = [
   Role,
@@ -70,4 +72,5 @@ export const ALL_ENTITIES = [
   LocationPopulationLog,
   ReleaseNoteReceipt,
   WaterBulkCutoverLog,
+  MobileAppRelease,
 ];

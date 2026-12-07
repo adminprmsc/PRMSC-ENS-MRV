@@ -11,6 +11,10 @@ import {
   getCalendarYear,
 } from '../../domain/utils/date.util';
 import { WaterEnergyLoggingDaily } from '../../infrastructure/database/entities/water-energy-logging-daily.entity';
+import {
+  findMeterNeighbours,
+  MeterNeighbours,
+} from '../../domain/constants/meter-chain.rules';
 import { wallClockKey } from '../../domain/utils/water-source.util';
 
 export class MeterReadingOrderError extends Error {
@@ -18,10 +22,17 @@ export class MeterReadingOrderError extends Error {
   readonly endVal: number;
   readonly baseVal: number;
 
-  constructor(endVal: number, baseVal: number) {
+  constructor(
+    endVal: number,
+    baseVal: number,
+    side: 'previous' | 'next' = 'previous',
+  ) {
     super(
-      `Meter reading at pump stop (${endVal} m³) must be greater than the previous ` +
-        `submitted reading (${baseVal} m³) for this water system.`,
+      side === 'previous'
+        ? `Meter reading at pump stop (${endVal} m³) must be greater than the previous ` +
+            `submitted reading (${baseVal} m³) for this water system.`
+        : `Meter reading at pump stop (${endVal} m³) must be less than the next ` +
+            `submitted reading (${baseVal} m³), from a later log of this water system.`,
     );
     this.name = 'MeterReadingOrderError';
     this.endVal = endVal;
@@ -245,64 +256,95 @@ export class WaterMeterVolumeService {
     );
   }
 
-  async getLatestSubmittedMeterReadingEnd(
+  /**
+   * Readings either side of a log, by pump-stop time. Reverted-back logs are
+   * left out (sent back for correction, so their reading must not block other
+   * logs), as are rejected logs and drafts. Without a date: the latest reading.
+   */
+  async getMeterNeighbours(
     waterSystemId: string,
-    excludeRecordIdOrOptions?: string | { excludeRecordId?: string | null },
-  ): Promise<number | null> {
-    const excludeRecordId =
-      typeof excludeRecordIdOrOptions === 'string'
-        ? excludeRecordIdOrOptions
-        : excludeRecordIdOrOptions?.excludeRecordId;
-    const qb = this.waterLogRepo
-      .createQueryBuilder('log')
-      .where('log.water_system_id = :waterSystemId', { waterSystemId })
-      .andWhere('(log.status IS NULL OR log.status IN (:...statuses))', {
-        statuses: [
-          SUBMISSION_STATUS_SUBMITTED,
-          SUBMISSION_STATUS_ACCEPTED,
-          SUBMISSION_STATUS_REVERTED_BACK,
-        ],
-      })
-      .andWhere('log.meter_reading_end IS NOT NULL');
+    at: {
+      logDate: Date | string | null;
+      pumpStartTime?: string | null;
+      pumpEndTime?: string | null;
+    },
+    excludeRecordId?: string | null,
+    repo: Repository<WaterEnergyLoggingDaily> = this.waterLogRepo,
+  ): Promise<MeterNeighbours<WaterEnergyLoggingDaily>> {
+    const rows = await this.meterBaselineQb(
+      waterSystemId,
+      excludeRecordId,
+      repo,
+    ).getMany();
+    return findMeterNeighbours(
+      { ...at, logDate: at.logDate ?? '9999-12-30' },
+      rows,
+    );
+  }
 
-    if (excludeRecordId) {
-      qb.andWhere('log.id != :excludeId', { excludeId: excludeRecordId });
-    }
-
-    const rows = await qb.getMany();
-    const values = rows
-      .map((r) =>
-        r.meterReadingEnd != null ? Number(r.meterReadingEnd) : null,
-      )
-      .filter((v): v is number => v != null);
-    return values.length ? Math.max(...values) : null;
+  /**
+   * After a late or corrected log joins the chain, the following log may still
+   * start from an older reading and so count the same water again. Move its
+   * start up to this log's reading. Only ever removes an overlap: a following
+   * log's volume is never increased.
+   */
+  async removeOverlapWithNextLog(
+    record: WaterEnergyLoggingDaily,
+    repo: Repository<WaterEnergyLoggingDaily> = this.waterLogRepo,
+  ): Promise<{
+    log: WaterEnergyLoggingDaily;
+    oldStart: number | null;
+    newStart: number;
+  } | null> {
+    if (record.meterReadingEnd == null) return null;
+    const end = Number(record.meterReadingEnd);
+    const { next } = await this.getMeterNeighbours(
+      record.waterSystemId,
+      record,
+      record.id,
+      repo,
+    );
+    if (!next || Number(next.meterReadingEnd) <= end) return null;
+    const oldStart =
+      next.meterReadingStart != null ? Number(next.meterReadingStart) : null;
+    if (oldStart != null && oldStart >= end) return null;
+    next.meterReadingStart = end;
+    next.totalWaterPumped = Number(next.meterReadingEnd) - end;
+    await repo.save(next);
+    return { log: next, oldStart, newStart: end };
   }
 
   async countMeterChainLogs(
     waterSystemId: string,
     excludeRecordId?: string | null,
   ): Promise<number> {
-    const qb = this.waterLogRepo
+    return this.meterBaselineQb(waterSystemId, excludeRecordId).getCount();
+  }
+
+  private meterBaselineQb(
+    waterSystemId: string,
+    excludeRecordId?: string | null,
+    repo: Repository<WaterEnergyLoggingDaily> = this.waterLogRepo,
+  ) {
+    const qb = repo
       .createQueryBuilder('log')
       .where('log.water_system_id = :waterSystemId', { waterSystemId })
       .andWhere('(log.status IS NULL OR log.status IN (:...statuses))', {
-        statuses: [
-          SUBMISSION_STATUS_SUBMITTED,
-          SUBMISSION_STATUS_ACCEPTED,
-          SUBMISSION_STATUS_REVERTED_BACK,
-        ],
+        statuses: [SUBMISSION_STATUS_SUBMITTED, SUBMISSION_STATUS_ACCEPTED],
       })
       .andWhere('log.meter_reading_end IS NOT NULL');
     if (excludeRecordId) {
       qb.andWhere('log.id != :excludeId', { excludeId: excludeRecordId });
     }
-    return qb.getCount();
+    return qb;
   }
 
   async resolveBulkMeterVolumes(options: {
     waterSystemId: string;
     logDate: Date;
+    pumpStartTime?: string | null;
     pumpEndTime: string;
+    repo?: Repository<WaterEnergyLoggingDaily>;
     meterReadingEnd?: number | null;
     meterReadingStart?: number | null;
     legacyTotalWaterPumped?: number | null;
@@ -322,38 +364,36 @@ export class WaterMeterVolumeService {
       );
     }
 
-    const prevEnd = await this.getLatestSubmittedMeterReadingEnd(
+    const { previousEnd, nextEnd } = await this.getMeterNeighbours(
       options.waterSystemId,
-      {
-        excludeRecordId: options.excludeRecordId,
-      },
+      options,
+      options.excludeRecordId,
+      options.repo,
     );
 
+    // With a previous reading it is always the start: a start value sent by the
+    // client may be left over from before the log was sent back.
     let base: number;
-    let storedStart: number;
-    if (prevEnd == null) {
-      if (options.meterReadingStart == null) {
-        throw new Error(
-          'meter_reading_start is required for the first bulk-meter log on this system',
-        );
-      }
+    if (previousEnd != null) {
+      base = previousEnd;
+    } else if (options.meterReadingStart != null) {
       base = Number(options.meterReadingStart);
-      storedStart = base;
     } else {
-      base = prevEnd;
-      storedStart =
-        options.meterReadingStart != null
-          ? Number(options.meterReadingStart)
-          : base;
+      throw new Error(
+        'meter_reading_start is required for the first bulk-meter log on this system',
+      );
     }
 
     const endVal = Number(endReading);
     if (endVal <= base) {
       throw new MeterReadingOrderError(endVal, base);
     }
+    if (nextEnd != null && endVal >= nextEnd) {
+      throw new MeterReadingOrderError(endVal, nextEnd, 'next');
+    }
 
     return {
-      meter_reading_start: storedStart,
+      meter_reading_start: base,
       meter_reading_end: endVal,
       total_water_pumped: endVal - base,
     };
@@ -363,6 +403,7 @@ export class WaterMeterVolumeService {
     record: WaterEnergyLoggingDaily;
     waterSystemId: string;
     noBulkMeterInstalled: boolean;
+    repo?: Repository<WaterEnergyLoggingDaily>;
     meterReadingEnd?: number | null;
     meterReadingStart?: number | null;
     legacyTotalWaterPumped?: number | null;
@@ -383,7 +424,9 @@ export class WaterMeterVolumeService {
     const resolved = await this.resolveBulkMeterVolumes({
       waterSystemId: options.waterSystemId,
       logDate: record.logDate,
+      pumpStartTime: record.pumpStartTime,
       pumpEndTime: record.pumpEndTime,
+      repo: options.repo,
       meterReadingEnd: options.meterReadingEnd,
       meterReadingStart: options.meterReadingStart,
       legacyTotalWaterPumped: options.legacyTotalWaterPumped,

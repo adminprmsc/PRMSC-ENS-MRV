@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { maxExpectedMeterIncreaseM3 } from '../../domain/constants/meter-jump.rules';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { METER_TYPE_TUBEWELL } from '../../domain/constants/submission.constants';
@@ -87,6 +88,14 @@ export class WaterSubmissionDetailService {
             })
           : bulkMeterInstalled;
 
+      const neighbours = record.waterSystemId
+        ? await this.waterMeterVolume.getMeterNeighbours(
+            String(record.waterSystemId),
+            record,
+            String(record.id),
+          )
+        : null;
+
       recordData = {
         record_id: String(record.id),
         year: logDateParts[0] ?? null,
@@ -104,12 +113,13 @@ export class WaterSubmissionDetailService {
         pump_operating_hours: record.pumpOperatingHours,
         meter_reading_start: record.meterReadingStart,
         meter_reading_end: record.meterReadingEnd,
-        previous_meter_reading_end: record.waterSystemId
-          ? await this.waterMeterVolume.getLatestSubmittedMeterReadingEnd(
-              String(record.waterSystemId),
-              { excludeRecordId: String(record.id) },
-            )
-          : null,
+        previous_meter_reading_end: neighbours?.previousEnd ?? null,
+        next_meter_reading_end: neighbours?.nextEnd ?? null,
+        max_expected_increase_m3: maxExpectedMeterIncreaseM3({
+          pumpFlowRate: system?.pumpFlowRate,
+          previousLogDate: neighbours?.previous?.logDate,
+          logDate: record.logDate,
+        }),
         total_water_pumped: record.totalWaterPumped,
         bulk_meter_image_url: record.bulkMeterImageUrl,
         signed: record.signed ?? false,

@@ -20,6 +20,11 @@ function log(
   return record;
 }
 
+const neighbours = (
+  previousEnd: number | null,
+  nextEnd: number | null = null,
+) => ({ previous: null, next: null, previousEnd, nextEnd });
+
 describe('WaterMeterVolumeService', () => {
   let service: WaterMeterVolumeService;
   const mockRepo = {
@@ -62,8 +67,8 @@ describe('WaterMeterVolumeService', () => {
   describe('resolveBulkMeterVolumes', () => {
     it('requires start reading for first log', async () => {
       jest
-        .spyOn(service, 'getLatestSubmittedMeterReadingEnd')
-        .mockResolvedValue(null);
+        .spyOn(service, 'getMeterNeighbours')
+        .mockResolvedValue(neighbours(null));
       await expect(
         service.resolveBulkMeterVolumes({
           waterSystemId: 'ws-1',
@@ -77,8 +82,8 @@ describe('WaterMeterVolumeService', () => {
 
     it('computes delta from start on first log', async () => {
       jest
-        .spyOn(service, 'getLatestSubmittedMeterReadingEnd')
-        .mockResolvedValue(null);
+        .spyOn(service, 'getMeterNeighbours')
+        .mockResolvedValue(neighbours(null));
       const result = await service.resolveBulkMeterVolumes({
         waterSystemId: 'ws-1',
         logDate: new Date('2025-06-01'),
@@ -93,8 +98,8 @@ describe('WaterMeterVolumeService', () => {
 
     it('rejects end reading not greater than latest submitted', async () => {
       jest
-        .spyOn(service, 'getLatestSubmittedMeterReadingEnd')
-        .mockResolvedValue(57082);
+        .spyOn(service, 'getMeterNeighbours')
+        .mockResolvedValue(neighbours(57082));
       await expect(
         service.resolveBulkMeterVolumes({
           waterSystemId: 'ws-1',
@@ -120,8 +125,8 @@ describe('WaterMeterVolumeService', () => {
 
     it('accepts higher end reading after prior submitted end', async () => {
       jest
-        .spyOn(service, 'getLatestSubmittedMeterReadingEnd')
-        .mockResolvedValue(57082);
+        .spyOn(service, 'getMeterNeighbours')
+        .mockResolvedValue(neighbours(57082));
       const result = await service.resolveBulkMeterVolumes({
         waterSystemId: 'ws-1',
         logDate: new Date('2025-06-02'),
@@ -131,6 +136,43 @@ describe('WaterMeterVolumeService', () => {
       expect(result.meter_reading_start).toBe(57082);
       expect(result.meter_reading_end).toBe(57100);
       expect(result.total_water_pumped).toBe(18);
+    });
+  });
+
+  describe('resolveBulkMeterVolumes between two logs', () => {
+    const resolve = (end: number, start?: number) =>
+      service.resolveBulkMeterVolumes({
+        waterSystemId: 'ws-1',
+        logDate: new Date('2025-06-02'),
+        pumpEndTime: '12:00:00',
+        meterReadingEnd: end,
+        meterReadingStart: start,
+      });
+
+    it.each([100, 300, 99, 301])('refuses %d outside 100–300', async (end) => {
+      jest
+        .spyOn(service, 'getMeterNeighbours')
+        .mockResolvedValue(neighbours(100, 300));
+      await expect(resolve(end)).rejects.toBeInstanceOf(MeterReadingOrderError);
+    });
+
+    it('starts from the previous reading, not a stale client value', async () => {
+      jest
+        .spyOn(service, 'getMeterNeighbours')
+        .mockResolvedValue(neighbours(100, 300));
+      expect(await resolve(250, 180)).toEqual({
+        meter_reading_start: 100,
+        meter_reading_end: 250,
+        total_water_pumped: 150,
+      });
+    });
+
+    it('limits a log before the first one by the next reading', async () => {
+      jest
+        .spyOn(service, 'getMeterNeighbours')
+        .mockResolvedValue(neighbours(null, 300));
+      await expect(resolve(300, 50)).rejects.toThrow('must be less than');
+      expect((await resolve(250, 50)).total_water_pumped).toBe(200);
     });
   });
 

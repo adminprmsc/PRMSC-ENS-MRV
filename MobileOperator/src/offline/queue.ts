@@ -199,7 +199,20 @@ export async function isOnline(): Promise<boolean> {
   return Boolean(state.isConnected && state.isInternetReachable !== false)
 }
 
-export async function drainQueue(): Promise<DrainQueueResult> {
+let activeDrain: Promise<DrainQueueResult> | null = null
+
+/**
+ * Sync queued items. Several screens can ask at the same moment (refresh, app
+ * reopened, back online); they share one run so nothing is sent twice.
+ */
+export function drainQueue(): Promise<DrainQueueResult> {
+  activeDrain ??= runDrain().finally(() => {
+    activeDrain = null
+  })
+  return activeDrain
+}
+
+async function runDrain(): Promise<DrainQueueResult> {
   const result: DrainQueueResult = { processed: 0, synced: 0, retained: 0, dropped: 0 }
   const online = await isOnline()
   if (!online) return result

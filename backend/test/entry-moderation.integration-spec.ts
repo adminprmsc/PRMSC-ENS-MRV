@@ -74,6 +74,9 @@ describe('Manager Operations entry moderation (Postgres integration)', () => {
   }
 
   /** Creates a water log (+ optional submission & accept history). */
+  const latestReading = async () =>
+    (await meter.getMeterNeighbours(wsA, { logDate: null })).previousEnd;
+
   async function makeWaterLog(
     status: string,
     opts: {
@@ -414,14 +417,35 @@ describe('Manager Operations entry moderation (Postgres integration)', () => {
     it('removes the rejected reading from the meter chain', async () => {
       if (skip()) return;
       const { logId } = await makeWaterLog('accepted', { meterEnd: 987654 });
-      expect(await meter.getLatestSubmittedMeterReadingEnd(wsA)).toBe(987654);
+      expect(await latestReading()).toBe(987654);
       await svc.rejectWaterLog(as('mo', 'SUPER_ADMIN'), logId, {
         reason: REASON,
       });
-      expect(await meter.getLatestSubmittedMeterReadingEnd(wsA)).not.toBe(
-        987654,
-      );
+      expect(await latestReading()).not.toBe(987654);
     });
+
+    it.each([
+      ['submitted', true],
+      ['accepted', true],
+      ['reverted_back', false],
+      ['rejected', false],
+      ['drafted', false],
+    ])(
+      'a %s log sets the previous meter reading: %s',
+      async (status, counts) => {
+        if (skip()) return;
+        const before = await meter.countMeterChainLogs(wsA);
+        const { logId } = await makeWaterLog(status, {
+          meterEnd: 98765432,
+          withSubmission: false,
+        });
+        const end = await latestReading();
+        const after = await meter.countMeterChainLogs(wsA);
+        await ds.getRepository(WaterEnergyLoggingDaily).delete({ id: logId });
+        expect(end === 98765432).toBe(counts);
+        expect(after - before).toBe(counts ? 1 : 0);
+      },
+    );
 
     it('tehsil manager cannot re-accept a log rejected by Manager Operations', async () => {
       if (skip()) return;

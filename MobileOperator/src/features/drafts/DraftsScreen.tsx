@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { formatPakistanDateTimeMedium } from '../../utils/pakistanTime';
 import { Alert, FlatList, Image, RefreshControl, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { useAppRefresh } from '../../lib/appRefresh';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { Button } from '../../components/ui/button';
@@ -84,15 +85,12 @@ export function DraftsScreen({ navigation }: Props) {
     }
   }, []);
 
-  useEffect(() => {
-    load();
-  }, [load]);
-
   useFocusEffect(
     useCallback(() => {
-      load();
+      load().catch(() => {});
     }, [load]),
   );
+  useAppRefresh(load, true);
 
   const onDelete = (item: DraftItem) => {
     Alert.alert('Delete draft', 'Are you sure you want to delete this draft?', [
@@ -123,7 +121,7 @@ export function DraftsScreen({ navigation }: Props) {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              load();
+              load().catch(() => {});
             }}
           />
         }

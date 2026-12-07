@@ -16,10 +16,12 @@ import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 
 import {
   getSubmissionDetail,
+  getWaterMeterContext,
   submitWaterDraftById,
   updateWaterDraftById,
   uploadEvidenceFile,
 } from '../../api/operator';
+import { useAppRefresh } from '../../lib/appRefresh';
 import { getApiErrorMessage } from '../../lib/api-error';
 import { Alert, AlertDescription, AlertTitle } from '../../components/ui/alert';
 import { Badge } from '../../components/ui/badge';
@@ -42,6 +44,7 @@ import {
   AmPmTimePickerField,
   normalizeTo24hWithSeconds,
 } from '../../components/AmPmTimePickerField';
+import { confirmMeterJump } from '../../utils/confirmMeterJump';
 import { formatPakistanDateTimeMedium } from '../../utils/pakistanTime';
 import { SvgXml } from 'react-native-svg';
 
@@ -300,12 +303,13 @@ export function SubmissionDetailScreen({ route }: Props) {
       setPayload(data);
     } catch (e: unknown) {
       setError(getApiErrorMessage(e, 'Could not load submission.'));
-      setPayload(null);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
   }, [submissionId]);
+
+  useAppRefresh(load);
 
   const retry = useCallback(() => {
     setLoading(true);
@@ -314,6 +318,7 @@ export function SubmissionDetailScreen({ route }: Props) {
 
   useEffect(() => {
     setLoading(true);
+    setPayload(null);
     load();
   }, [load]);
 
@@ -450,7 +455,43 @@ export function SubmissionDetailScreen({ route }: Props) {
     const endVal = meterCaptureRequired
       ? Number(resolvedMeterEnd)
       : null;
-    const prevSubmitted = record.previous_meter_reading_end;
+    // Other logs or the pump times may have changed since this screen loaded.
+    let limits: {
+      previous_meter_reading_end?: unknown;
+      next_meter_reading_end?: unknown;
+      max_expected_increase_m3?: unknown;
+    } = record;
+    if (meterCaptureRequired && sys.id != null && pumpStart.trim() && pumpEnd.trim()) {
+      const pad = (n: number) => String(n).padStart(2, '0');
+      try {
+        limits = await getWaterMeterContext({
+          systemId: String(sys.id),
+          logDate: `${Math.trunc(year)}-${pad(Math.trunc(month))}-${pad(Math.trunc(day))}`,
+          pumpStartTime: normalizeTo24hWithSeconds(pumpStart),
+          pumpEndTime: normalizeTo24hWithSeconds(pumpEnd),
+          excludeRecordId: resubmitRecordId,
+        });
+      } catch {
+        // Keep the loaded values; the server checks again on submit.
+      }
+    }
+    const nextNum =
+      limits.next_meter_reading_end != null
+        ? Number(limits.next_meter_reading_end)
+        : null;
+    if (
+      meterCaptureRequired &&
+      endVal != null &&
+      nextNum != null &&
+      endVal >= nextNum
+    ) {
+      RNAlert.alert(
+        'Invalid meter reading',
+        `Meter reading at pump stop (${fmt2(endVal)} m³) must be less than the reading of the next log (${fmt2(nextNum)} m³), because this log is for an earlier time.`,
+      );
+      return;
+    }
+    const prevSubmitted = limits.previous_meter_reading_end;
     const prevNum =
       prevSubmitted != null && String(prevSubmitted).trim() !== ''
         ? Number(prevSubmitted)
@@ -473,7 +514,7 @@ export function SubmissionDetailScreen({ route }: Props) {
         new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(n);
       const label =
         prevNum != null && Number.isFinite(prevNum)
-          ? 'last submitted pump-stop reading'
+          ? 'previous pump-stop reading'
           : 'initial reading before pump start';
       RNAlert.alert(
         'Invalid meter reading',
@@ -496,6 +537,16 @@ export function SubmissionDetailScreen({ route }: Props) {
       );
       return;
     }
+
+    const confirmed = await confirmMeterJump({
+      meterReadingEnd: endVal,
+      baseReading: base,
+      maxIncreaseM3:
+        meterCaptureRequired && limits.max_expected_increase_m3 != null
+          ? Number(limits.max_expected_increase_m3)
+          : null,
+    });
+    if (!confirmed) return;
 
     setSaving(true);
     try {
@@ -578,6 +629,12 @@ export function SubmissionDetailScreen({ route }: Props) {
         title="Submitting…"
         message="Please wait."
       />
+      {error ? (
+        <Alert icon={AlertCircle} variant="destructive">
+          <AlertTitle>Could not refresh</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
       <Card>
         <CardHeader className="gap-2">
           <View className="flex-row flex-wrap items-center justify-between gap-2">
