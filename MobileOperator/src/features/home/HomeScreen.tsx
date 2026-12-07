@@ -31,6 +31,7 @@ import {
 } from '../../components/ui/card';
 import { Separator } from '../../components/ui/separator';
 import { Text } from '../../components/ui/text';
+import { AppVersionInfo } from '../../lib/appVersion';
 import { useAppRefresh } from '../../lib/appRefresh';
 import { getApiErrorMessage } from '../../lib/api-error';
 import { HomeAssignmentsLoading } from '../shared/screenSkeletons';
@@ -424,6 +425,7 @@ export function HomeScreen({ navigation }: Props) {
         >
           Logout
         </Button>
+        <AppVersionInfo />
       </ScrollView>
     </View>
   );

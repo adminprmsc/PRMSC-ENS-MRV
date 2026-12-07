@@ -1,0 +1,10 @@
+---
+description: Release routine for every mobile app change or build
+alwaysApply: true
+---
+
+Whenever you change the mobile app (`MobileOperator/`) or build it, read
+`deploy/MOBILE_RELEASE.md` and follow every step, through publishing in the
+Manager Operations portal.
+
+@deploy/MOBILE_RELEASE.md

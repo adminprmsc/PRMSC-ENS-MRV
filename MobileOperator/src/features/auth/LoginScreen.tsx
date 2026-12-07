@@ -44,8 +44,7 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Separator } from '../../components/ui/separator';
 import { Text } from '../../components/ui/text';
-
-const APP_VERSION = '0.0.1';
+import { AppVersionInfo } from '../../lib/appVersion';
 
 const CAPABILITIES = [
   { icon: Droplets, label: 'Water systems' },
@@ -333,8 +332,9 @@ export function LoginScreen() {
 
             <View className="mt-6 items-center px-6 pb-8">
               <Text className="text-center text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-                PRMSC MRV Operator · v{APP_VERSION}
+                PRMSC MRV Operator
               </Text>
+              <AppVersionInfo />
             </View>
           </ScrollView>
         </KeyboardAvoidingView>

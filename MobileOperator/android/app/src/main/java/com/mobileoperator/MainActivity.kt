@@ -23,5 +23,14 @@ class MainActivity : ReactActivity() {
    * which allows you to enable New Architecture with a single boolean flags [fabricEnabled]
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
-      DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+      object : DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled) {
+        /** Version and install date, shown in the app (src/lib/appVersion.tsx). */
+        override fun getLaunchOptions(): Bundle {
+          val info = packageManager.getPackageInfo(packageName, 0)
+          return Bundle().apply {
+            putString("appVersion", info.versionName)
+            putDouble("appInstalledAt", info.lastUpdateTime.toDouble())
+          }
+        }
+      }
 }

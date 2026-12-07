@@ -37,6 +37,7 @@ import {
 
 import { useAuth } from '../auth/AuthContext';
 import type { AuthUser } from '../types/auth';
+import { AppVersionInfo } from '../lib/appVersion';
 import { refreshVisibleScreen } from '../lib/appRefresh';
 import { isOnline } from '../offline/queue';
 import { navigationRef } from './navigationRef';
@@ -304,6 +305,7 @@ export function AppDrawerProvider({ children }: { children: React.ReactNode }) {
                   })
                 }
               />
+              <AppVersionInfo />
             </View>
           </Animated.View>
           <Pressable
