@@ -6,39 +6,34 @@
 | **VM IP** | `101.50.87.168` |
 | **Platform ops** | [essprmsc-platform](https://github.com/YOUR_ORG/essprmsc-platform) |
 
-DNS, TLS, and rollout checklists live in the **platform repo**, not here.
+## HTTPS
 
-## Start here
+A Let's Encrypt certificate, renewed automatically by the `certbot` container.
+nginx turns HTTPS on by itself once the certificate exists (`deploy/nginx/start.sh`).
 
-→ **[Master checklist](https://github.com/YOUR_ORG/essprmsc-platform/blob/main/runbooks/MASTER-CHECKLIST.md)**
+Needs ports 80 and 443 open and DNS pointing at the VM. First issue only:
 
-MRV-specific HTTPS steps:
+```bash
+docker compose --env-file .env.docker up -d
+docker compose --env-file .env.docker run --rm --entrypoint certbot certbot \
+  certonly --webroot -w /var/www/certbot -d mrv.essprmsc.com \
+  --agree-tos --register-unsafely-without-email --non-interactive
+docker compose --env-file .env.docker restart nginx
+```
 
-→ **[04-https-mrv.md](https://github.com/YOUR_ORG/essprmsc-platform/blob/main/runbooks/04-https-mrv.md)**
-
-## App-specific env (production)
-
-After HTTPS is enabled, set in `.env.docker`:
+In `.env.docker` (both origins, because `http://` pages may still be open):
 
 ```env
-PUBLIC_ORIGIN=https://mrv.essprmsc.com
+PUBLIC_ORIGIN=https://mrv.essprmsc.com,http://mrv.essprmsc.com
 PASSWORD_RESET_FRONTEND_URL=https://mrv.essprmsc.com
 ```
 
-**Mobile app** (`MobileOperator/src/config/env.ts`): uses `http://mrv.essprmsc.com/api` until HTTPS (port 443) is live on the VM. After TLS is enabled, switch to `https://mrv.essprmsc.com/api` and rebuild the release APK/IPA.
+Pages redirect to HTTPS. `http://mrv.essprmsc.com/api` must stay on until every
+operator uses an app built with `https://` in `MobileOperator/src/config/env.ts`.
 
-Then redeploy:
+Check the certificate and test renewal:
 
 ```bash
-docker compose --env-file .env.docker up -d --build
+docker exec prmsc-certbot certbot certificates
+docker exec prmsc-certbot certbot renew --dry-run
 ```
-
-## Files in this repo
-
-| File | Purpose |
-|------|---------|
-| `deploy/nginx/default.conf` | Uncomment HTTPS block after certs are in `deploy/certs/` |
-| `deploy/certs/` | Let's Encrypt `fullchain.pem` + `privkey.pem` |
-| `docker-compose.yml` | Add port `443:443` when enabling HTTPS |
-
-Replace `YOUR_ORG` with your GitHub organization after pushing `essprmsc-platform`.

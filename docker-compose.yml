@@ -94,14 +94,35 @@ services:
       - frontend
     ports:
       - '${NGINX_HTTP_PORT:-80}:80'
+      - '${NGINX_HTTPS_PORT:-443}:443'
+    command: ['sh', '/etc/nginx/mrv/start.sh']
     volumes:
       - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./deploy/certs:/etc/nginx/certs:ro
+      - ./deploy/nginx:/etc/nginx/mrv:ro
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot:ro
     networks:
       - prmsc
 
+  # Renews the HTTPS certificate (first issue: see deploy/DOMAIN.md).
+  certbot:
+    image: certbot/certbot
+    container_name: prmsc-certbot
+    restart: unless-stopped
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - "trap exit TERM; while :; do certbot renew -q; sleep 43200 & wait $$!; done"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+
 volumes:
   postgres_data:
+  letsencrypt:
+  certbot_www:
 
 networks:
   prmsc:
