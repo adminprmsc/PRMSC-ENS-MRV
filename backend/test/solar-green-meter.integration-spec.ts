@@ -185,6 +185,58 @@ describe('Solar site without a green meter (Postgres integration)', () => {
       expect(await meters(s.id)).toHaveLength(0);
     });
 
+    it('takes PV / inverter details only for a green meter site', async () => {
+      if (skip()) return;
+      const pv = async (patch: Body) => {
+        const r = await register(patch);
+        expect(r.statusCode).toBe(201);
+        const s = await site(String((r.body as Body).id));
+        return [
+          s.solarPanelCapacity,
+          s.inverterCapacity,
+          s.inverterSerialNumber,
+        ];
+      };
+      const empty = {
+        solar_panel_capacity: '',
+        inverter_capacity: '',
+        inverter_serial_number: '',
+      };
+      expect(await pv({ has_green_meter: false })).toEqual([null, null, null]);
+      expect(await pv({ has_green_meter: false, ...empty })).toEqual([
+        null,
+        null,
+        null,
+      ]);
+      expect(
+        await pv({
+          has_green_meter: true,
+          solar_panel_capacity: '12.5',
+          green_connection_date: '2026-02-10',
+          current_meter: { meter_model: 'M', meter_serial_number: 'S' },
+        }),
+      ).toEqual([12.5, 10, 'INV-1']);
+    });
+
+    it('keeps saved PV details when an edit leaves them out', async () => {
+      if (skip()) return;
+      const r = await register({ has_green_meter: false });
+      const id = String((r.body as Body).id);
+      await ds
+        .getRepository(SolarSystem)
+        .update(id, { solarPanelCapacity: 7, inverterSerialNumber: 'OLD' });
+      const u = await tm.updateSolarSystem(jwt(), id, {
+        has_green_meter: false,
+        remarks: 'edited',
+      });
+      expect(u.statusCode).toBe(200);
+      expect(await site(id)).toMatchObject({
+        solarPanelCapacity: 7,
+        inverterSerialNumber: 'OLD',
+        remarks: 'edited',
+      });
+    });
+
     it('records the existing grid meter without a green date on it', async () => {
       if (skip()) return;
       const r = await register({

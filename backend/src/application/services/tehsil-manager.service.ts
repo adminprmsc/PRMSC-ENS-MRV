@@ -1521,6 +1521,22 @@ export class TehsilManagerService {
     if (!green.ok) return { statusCode: 400, body: { message: green.error } };
     const greenDate = green.value.greenDate;
 
+    // PV / inverter details are taken only for a green meter site.
+    let solarPanelCapacity: number | null = null;
+    let inverterCapacity: number | null = null;
+    if (green.value.hasGreenMeter) {
+      try {
+        solarPanelCapacity = this.operatorHelpers.coerceOptionalFloat(
+          data.solar_panel_capacity,
+        );
+        inverterCapacity = this.operatorHelpers.coerceOptionalFloat(
+          data.inverter_capacity,
+        );
+      } catch (exc) {
+        return { statusCode: 400, body: { message: String(exc) } };
+      }
+    }
+
     let uniqueId = data.unique_identifier as string | undefined;
     if (!uniqueId) {
       uniqueId = `SS-${ct.slice(0, 3).toUpperCase()}-${village.slice(0, 3).toUpperCase()}-${settlementRaw ? settlementRaw.slice(0, 3).toUpperCase() : 'XXX'}-${uuidv4().slice(0, 8)}`;
@@ -1537,9 +1553,11 @@ export class TehsilManagerService {
       installationLocation: data.installation_location as string,
       discoInfo: data.disco_info as string,
       billReferenceNumber,
-      solarPanelCapacity: data.solar_panel_capacity as number,
-      inverterCapacity: data.inverter_capacity as number,
-      inverterSerialNumber: data.inverter_serial_number as string,
+      solarPanelCapacity,
+      inverterCapacity,
+      inverterSerialNumber: green.value.hasGreenMeter
+        ? this.operatorHelpers.coerceOptionalStr(data.inverter_serial_number)
+        : null,
       solarConnectionDate,
       electricityConnectionDate,
       greenConnectionDate: greenDate,

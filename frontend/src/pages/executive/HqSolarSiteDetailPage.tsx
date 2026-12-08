@@ -476,7 +476,10 @@ export default function HqSolarSiteDetailPage() {
                 </div>
                 <p className="mt-0.5 truncate text-xs text-muted-foreground">
                   {kv(site.installation_location)} · {kv(site.disco_info)} ·
-                  Panel {kv(site.solar_panel_capacity)} kW · Updated{" "}
+                  {site.solar_panel_capacity != null
+                    ? `Panel ${site.solar_panel_capacity} kW · `
+                    : ""}
+                  Updated{" "}
                   {formatPakistanDateTime(site.updated_at)}
                 </p>
               </div>

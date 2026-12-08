@@ -147,7 +147,7 @@ const SolarSystemForm = () => {
     green_connection_date: "",
     meter_model: "",
     meter_serial_number: "",
-    /** "yes" | "no" — must be chosen explicitly in the Metering step. */
+    /** "yes" | "no" — must be chosen explicitly in the PV assets step. */
     has_green_meter: "",
     remarks: "",
   });
@@ -261,6 +261,13 @@ const SolarSystemForm = () => {
         installation_location,
         site_type: formData.site_type.trim() || null,
         has_green_meter: hasGreenMeter,
+        ...(hasGreenMeter
+          ? {}
+          : {
+              solar_panel_capacity: null,
+              inverter_capacity: null,
+              inverter_serial_number: null,
+            }),
         // Stored on the site: decides "before green meter" vs green months.
         green_connection_date: hasGreenMeter ? green_connection_date : undefined,
         current_meter: {
@@ -291,7 +298,7 @@ const SolarSystemForm = () => {
     {
       id: 2,
       label: "PV assets",
-      hint: "Capacity and solar connection details",
+      hint: "Green meter status and solar connection details",
     },
     {
       id: 3,
@@ -306,22 +313,27 @@ const SolarSystemForm = () => {
   > = {
     1: ["tehsil", "village", "installation_location"],
     2: [
+      "has_green_meter",
       "disco_info",
       "bill_reference_number",
-      "solar_panel_capacity",
-      "inverter_capacity",
-      "inverter_serial_number",
+      // PV / inverter details are taken only for a green meter site.
+      ...(hasGreenMeter
+        ? ([
+            "solar_panel_capacity",
+            "inverter_capacity",
+            "inverter_serial_number",
+          ] as const)
+        : []),
       "solar_connection_date",
     ],
     3: hasGreenMeter
       ? [
-          "has_green_meter",
           "meter_model",
           "meter_serial_number",
           "electricity_connection_date",
           "green_connection_date",
         ]
-      : ["has_green_meter", "electricity_connection_date"],
+      : ["electricity_connection_date"],
   };
 
   const FIELD_LABELS: Record<keyof typeof formData, string> = {
@@ -637,90 +649,6 @@ const SolarSystemForm = () => {
           ) : null}
 
           {activeStep === 2 ? (
-            <FieldGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              <FormField label="DISCO / electricity provider" required>
-                <Select
-                  value={formData.disco_info || undefined}
-                  onValueChange={(v) => {
-                    if (v) {
-                      setFormData((prev) => ({ ...prev, disco_info: v }));
-                    }
-                  }}
-                >
-                  <SelectTrigger className={cn("w-full", inputClass)}>
-                    <SelectValue placeholder="Select provider" />
-                  </SelectTrigger>
-                  <SelectContent className="max-h-72">
-                    {DISCO_OPTIONS.map((d) => (
-                      <SelectItem key={d} value={d}>
-                        {d}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </FormField>
-
-              <FormField label="Bill reference number" required>
-                <Input
-                  name="bill_reference_number"
-                  value={formData.bill_reference_number}
-                  onChange={handleChange}
-                  className={inputClass}
-                  placeholder="Electricity bill reference"
-                  disabled={loading}
-                />
-              </FormField>
-
-              <FormField label="PV capacity (kWp)" required>
-                <Input
-                  type="number"
-                  step="0.1"
-                  name="solar_panel_capacity"
-                  value={formData.solar_panel_capacity}
-                  onChange={handleChange}
-                  className={inputClass}
-                  placeholder="0.0"
-                  disabled={loading}
-                />
-              </FormField>
-
-              <FormField label="Inverter capacity (kVA)" required>
-                <Input
-                  type="number"
-                  step="0.1"
-                  name="inverter_capacity"
-                  value={formData.inverter_capacity}
-                  onChange={handleChange}
-                  className={inputClass}
-                  placeholder="0.0"
-                  disabled={loading}
-                />
-              </FormField>
-
-              <FormField label="Inverter serial" required>
-                <Input
-                  name="inverter_serial_number"
-                  value={formData.inverter_serial_number}
-                  onChange={handleChange}
-                  className={inputClass}
-                  disabled={loading}
-                />
-              </FormField>
-
-              <FormField label="Solar connection date" required>
-                <Input
-                  type="date"
-                  name="solar_connection_date"
-                  value={formData.solar_connection_date}
-                  onChange={handleChange}
-                  className={inputClass}
-                  disabled={loading}
-                />
-              </FormField>
-            </FieldGroup>
-          ) : null}
-
-          {activeStep === 3 ? (
             <div className="space-y-5">
               <Field>
                 <FieldLabel>
@@ -770,11 +698,101 @@ const SolarSystemForm = () => {
                   {noGreenMeter
                     ? 'Monthly logs will be "Before green meter" (units consumed peak / off-peak) until you mark the green meter as installed from Edit site.'
                     : hasGreenMeter
-                      ? "Green meter details are required."
+                      ? "PV, inverter and green meter details are required."
                       : "Choose No if the site is still on its old grid meter — you can mark the green meter installed later."}
                 </FieldDescription>
               </Field>
 
+              <FieldGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                <FormField label="DISCO / electricity provider" required>
+                  <Select
+                    value={formData.disco_info || undefined}
+                    onValueChange={(v) => {
+                      if (v) {
+                        setFormData((prev) => ({ ...prev, disco_info: v }));
+                      }
+                    }}
+                  >
+                    <SelectTrigger className={cn("w-full", inputClass)}>
+                      <SelectValue placeholder="Select provider" />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-72">
+                      {DISCO_OPTIONS.map((d) => (
+                        <SelectItem key={d} value={d}>
+                          {d}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </FormField>
+
+                <FormField label="Bill reference number" required>
+                  <Input
+                    name="bill_reference_number"
+                    value={formData.bill_reference_number}
+                    onChange={handleChange}
+                    className={inputClass}
+                    placeholder="Electricity bill reference"
+                    disabled={loading}
+                  />
+                </FormField>
+
+                {hasGreenMeter ? (
+                  <>
+                    <FormField label="PV capacity (kWp)" required>
+                      <Input
+                        type="number"
+                        step="0.1"
+                        name="solar_panel_capacity"
+                        value={formData.solar_panel_capacity}
+                        onChange={handleChange}
+                        className={inputClass}
+                        placeholder="0.0"
+                        disabled={loading}
+                      />
+                    </FormField>
+
+                    <FormField label="Inverter capacity (kVA)" required>
+                      <Input
+                        type="number"
+                        step="0.1"
+                        name="inverter_capacity"
+                        value={formData.inverter_capacity}
+                        onChange={handleChange}
+                        className={inputClass}
+                        placeholder="0.0"
+                        disabled={loading}
+                      />
+                    </FormField>
+
+                    <FormField label="Inverter serial" required>
+                      <Input
+                        name="inverter_serial_number"
+                        value={formData.inverter_serial_number}
+                        onChange={handleChange}
+                        className={inputClass}
+                        disabled={loading}
+                      />
+                    </FormField>
+                  </>
+                ) : null}
+
+                <FormField label="Solar connection date" required>
+                  <Input
+                    type="date"
+                    name="solar_connection_date"
+                    value={formData.solar_connection_date}
+                    onChange={handleChange}
+                    className={inputClass}
+                    disabled={loading}
+                  />
+                </FormField>
+              </FieldGroup>
+            </div>
+          ) : null}
+
+          {activeStep === 3 ? (
+            <div className="space-y-5">
               {formData.has_green_meter ? (
                 <FieldGroup className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
                   <FormField

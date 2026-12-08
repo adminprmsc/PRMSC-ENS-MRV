@@ -219,14 +219,14 @@ export default function SolarSiteEditPage() {
       formData.installation_location.trim() &&
       formData.disco_info.trim() &&
       formData.bill_reference_number.trim() &&
-      formData.solar_panel_capacity.trim() &&
-      formData.inverter_capacity.trim() &&
-      formData.inverter_serial_number.trim() &&
       formData.solar_connection_date.trim() &&
       formData.electricity_connection_date.trim() &&
-      // Green meter details are required only for a green meter site.
+      // Required only for a green meter site.
       (!hasGreenMeter ||
-        (formData.meter_model.trim() &&
+        (formData.solar_panel_capacity.trim() &&
+          formData.inverter_capacity.trim() &&
+          formData.inverter_serial_number.trim() &&
+          formData.meter_model.trim() &&
           formData.meter_serial_number.trim() &&
           formData.green_connection_date.trim()))
     );
@@ -283,6 +283,14 @@ export default function SolarSiteEditPage() {
         installation_location_other: undefined,
         site_type: formData.site_type.trim() || null,
         has_green_meter: hasGreenMeter,
+        // Hidden without a green meter: not sent, so saved values are kept.
+        ...(hasGreenMeter
+          ? {}
+          : {
+              solar_panel_capacity: undefined,
+              inverter_capacity: undefined,
+              inverter_serial_number: undefined,
+            }),
         // Only a green meter site carries a green meter date.
         green_connection_date: hasGreenMeter
           ? formData.green_connection_date
@@ -644,32 +652,36 @@ export default function SolarSiteEditPage() {
                     className="h-11"
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label>PV capacity (kWp)</Label>
-                  <Input
-                    type="number"
-                    value={formData.solar_panel_capacity}
-                    onChange={onChange("solar_panel_capacity")}
-                    disabled={saving || deleting || !isResolved}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Inverter capacity (kVA)</Label>
-                  <Input
-                    type="number"
-                    value={formData.inverter_capacity}
-                    onChange={onChange("inverter_capacity")}
-                    disabled={saving || deleting || !isResolved}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Inverter serial</Label>
-                  <Input
-                    value={formData.inverter_serial_number}
-                    onChange={onChange("inverter_serial_number")}
-                    disabled={saving || deleting || !isResolved}
-                  />
-                </div>
+                {hasGreenMeter ? (
+                  <>
+                    <div className="space-y-2">
+                      <Label>PV capacity (kWp)</Label>
+                      <Input
+                        type="number"
+                        value={formData.solar_panel_capacity}
+                        onChange={onChange("solar_panel_capacity")}
+                        disabled={saving || deleting || !isResolved}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Inverter capacity (kVA)</Label>
+                      <Input
+                        type="number"
+                        value={formData.inverter_capacity}
+                        onChange={onChange("inverter_capacity")}
+                        disabled={saving || deleting || !isResolved}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Inverter serial</Label>
+                      <Input
+                        value={formData.inverter_serial_number}
+                        onChange={onChange("inverter_serial_number")}
+                        disabled={saving || deleting || !isResolved}
+                      />
+                    </div>
+                  </>
+                ) : null}
                 <div className="space-y-2">
                   <Label>Solar connection date</Label>
                   <Input
@@ -735,7 +747,7 @@ export default function SolarSiteEditPage() {
                         </p>
                         <p className="text-xs text-muted-foreground">
                           {activating
-                            ? "Enter the new green meter's model, serial and connection date, then Save. The old meter stays in Meter history. Months before the connection date stay \"Before green meter\"; it can't be later than a month you've already logged as before green meter."
+                            ? "Enter the PV capacity, inverter capacity and inverter serial above, and the new green meter's model, serial and connection date below, then Save. The old meter stays in Meter history. Months before the connection date stay \"Before green meter\"; it can't be later than a month you've already logged as before green meter."
                             : deactivating
                               ? "On Save the green meter date is cleared and only \"Before green meter\" logs are accepted. This is refused while any green meter log exists — delete those first."
                               : hasGreenMeter
