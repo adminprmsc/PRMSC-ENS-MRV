@@ -324,7 +324,6 @@ const SolarSystemForm = () => {
             "inverter_serial_number",
           ] as const)
         : []),
-      "solar_connection_date",
     ],
     3: hasGreenMeter
       ? [
@@ -777,7 +776,7 @@ const SolarSystemForm = () => {
                   </>
                 ) : null}
 
-                <FormField label="Solar connection date" required>
+                <FormField label="Solar connection date">
                   <Input
                     type="date"
                     name="solar_connection_date"

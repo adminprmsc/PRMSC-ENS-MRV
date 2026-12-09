@@ -219,7 +219,6 @@ export default function SolarSiteEditPage() {
       formData.installation_location.trim() &&
       formData.disco_info.trim() &&
       formData.bill_reference_number.trim() &&
-      formData.solar_connection_date.trim() &&
       formData.electricity_connection_date.trim() &&
       // Required only for a green meter site.
       (!hasGreenMeter ||
