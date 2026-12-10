@@ -41,6 +41,8 @@ import {
   estimatedAvgDailyM3,
   estimatedAvgHourlyM3,
   estimatedTotalM3,
+  isWaterTotalIncomplete,
+  waterTotalIssuesText,
   hasMeterData,
   meterAvgDailyM3,
   meterAvgHourlyM3,
@@ -559,7 +561,9 @@ export default function HqWaterSystemDetailPage() {
                 label={`Total water · ${waterVolumeBasisLabel(metrics)}`}
                 value={`${Number(calculatedTotalM3(metrics) ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} m³`}
                 description={
-                  metrics.volume_basis === "mixed"
+                  isWaterTotalIncomplete(metrics)
+                    ? `Incomplete — ${waterTotalIssuesText(metrics)}`
+                    : metrics.volume_basis === "mixed"
                     ? `Meter ${Number(meterTotalM3(metrics) ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} m³ from ${metrics.bulk_meter_since ?? "cutover"} · estimate ${Number(estimatedTotalM3(metrics) ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} m³ before`
                     : metrics.bulk_meter_since
                       ? `Bulk meter since ${metrics.bulk_meter_since}`

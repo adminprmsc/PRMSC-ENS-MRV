@@ -231,9 +231,19 @@ describe('Water source selection — bulk vs hourly (Postgres integration)', () 
       logs_count: 6,
       latest_meter_reading_end_m3: 1160,
     });
-    // Meter averages use meter-era hours/days only.
-    expect(r.avg_m3_per_hour).toBe(16);
-    expect(r.avg_m3_per_day_logged).toBeCloseTo(160 / 3);
+    // Meter averages use only the 8 h that have a reading: the 2 h log with
+    // no reading adds no water, so it must not lower the average.
+    expect(r.avg_m3_per_hour).toBe(20);
+    // ...and the total is flagged as leaving that pumping out.
+    expect(r.total_incomplete).toBe(true);
+    expect(r.total_issues).toEqual([
+      { code: 'meter_reading_missing', logs: 1, hours: 2 },
+    ]);
+    expect(r.estimate_missing_inputs).toEqual([]);
+    // Combined: 200 m³ over the 16 h that added volume.
+    expect(r.calculated_avg_hourly_m3).toBe(12.5);
+    // 2 days have a reading (the third day only has the unread log).
+    expect(r.avg_m3_per_day_logged).toBe(80);
     expect(r.estimated_avg_hourly_m3).toBe(5);
   });
 
@@ -284,9 +294,19 @@ describe('Water source selection — bulk vs hourly (Postgres integration)', () 
       const r = (await rowFor(ids.fallback))!;
       expect(r).toMatchObject({
         estimate_inputs_missing: true,
+        estimate_missing_inputs: ['actual_fill_time'],
+        total_incomplete: true,
         estimated_water_m3: null,
         total_water_pumped_m3: 40,
         calculated_total_m3: 40,
+      });
+      expect(r).toMatchObject({
+        total_issues: [
+          {
+            code: 'estimate_inputs_missing',
+            missing: ['actual_fill_time'],
+          },
+        ],
       });
     } finally {
       await ds

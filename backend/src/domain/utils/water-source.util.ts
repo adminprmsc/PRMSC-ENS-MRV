@@ -99,6 +99,20 @@ export type SourceBreakdown = {
     logs: number;
     /** Bulk-era logs without a meter reading (no volume counted). */
     unmeteredLogs: number;
+    /** Hours of bulk-era logs that added meter volume. */
+    meteredHours: number;
+    /** Days with at least one bulk-era log that added meter volume. */
+    meteredDays: number;
+    /** Bulk-era logs with pump hours but no meter reading. */
+    missingReadingLogs: number;
+    missingReadingHours: number;
+    /**
+     * Bulk-era logs with pump hours and a meter reading that gives no volume:
+     * the reading is not above the previous one, or there is no earlier
+     * reading (nor a start reading) to compare it with.
+     */
+    unusableReadingLogs: number;
+    unusableReadingHours: number;
   };
   hourly: {
     /** η × Q × hours for pre-cutover / non-bulk logs; null if η or Q unknown. */
@@ -111,6 +125,9 @@ export type SourceBreakdown = {
   days: number;
   hours: number;
   logs: number;
+  /** Days / hours that added volume to the total (for honest averages). */
+  countedDays: number;
+  countedHours: number;
 };
 
 /**
@@ -127,28 +144,46 @@ export function summarizeBySource(
   },
 ): SourceBreakdown {
   const bulkDays = new Set<string>();
+  const meteredDays = new Set<string>();
   const hourlyDays = new Set<string>();
   const allDays = new Set<string>();
   let bM3 = 0,
     bH = 0,
     bL = 0,
-    bUnmetered = 0;
+    bUnmetered = 0,
+    bMeteredH = 0,
+    missL = 0,
+    missH = 0,
+    badL = 0,
+    badH = 0;
   let hH = 0,
     hL = 0;
   for (const log of logs) {
     const day = wallClockKey(log.logDate)?.slice(0, 10);
     if (!day) continue;
-    const hours = Number(log.pumpOperatingHours ?? 0) || 0;
+    const raw = Number(log.pumpOperatingHours ?? 0);
+    const hours = Number.isFinite(raw) && raw > 0 ? raw : 0;
     allDays.add(day);
     if (logSource(log, opts.cutoverKey) === 'bulk') {
       bL += 1;
       bH += hours;
       bulkDays.add(day);
       const v = opts.intervalVolumes[String(log.id)];
-      if (log.meterReadingEnd == null || v == null) {
-        if (log.meterReadingEnd == null) bUnmetered += 1;
+      if (log.meterReadingEnd == null) {
+        bUnmetered += 1;
+        if (hours > 0) {
+          missL += 1;
+          missH += hours;
+        }
+      } else if (v == null || !Number.isFinite(v)) {
+        if (hours > 0) {
+          badL += 1;
+          badH += hours;
+        }
       } else {
         bM3 += v;
+        bMeteredH += hours;
+        meteredDays.add(day);
       }
     } else {
       hL += 1;
@@ -156,10 +191,19 @@ export function summarizeBySource(
       hourlyDays.add(day);
     }
   }
+  // No pumping before the cutover → nothing to estimate, so nothing missing.
   const est =
-    opts.efficiency != null && opts.flowRate != null
-      ? opts.efficiency * opts.flowRate * hH
-      : null;
+    hH === 0
+      ? 0
+      : opts.efficiency != null && opts.flowRate != null
+        ? opts.efficiency * opts.flowRate * hH
+        : null;
+  const countedDays = new Set(meteredDays);
+  let countedHours = bMeteredH;
+  if (hL > 0 && est != null) {
+    for (const d of hourlyDays) countedDays.add(d);
+    countedHours += hH;
+  }
   return {
     bulk: {
       m3: bM3,
@@ -167,6 +211,12 @@ export function summarizeBySource(
       days: bulkDays.size,
       logs: bL,
       unmeteredLogs: bUnmetered,
+      meteredHours: bMeteredH,
+      meteredDays: meteredDays.size,
+      missingReadingLogs: missL,
+      missingReadingHours: missH,
+      unusableReadingLogs: badL,
+      unusableReadingHours: badH,
     },
     hourly: {
       m3: hL > 0 ? est : 0,
@@ -177,5 +227,7 @@ export function summarizeBySource(
     days: allDays.size,
     hours: bH + hH,
     logs: bL + hL,
+    countedDays: countedDays.size,
+    countedHours,
   };
 }

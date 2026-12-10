@@ -63,6 +63,20 @@ const EMPTY_STATUS_COUNTS: WaterLogStatusCounts = {
   rejected: 0,
 };
 
+/** One reason a site's water total leaves out some logged pumping. */
+export type WaterTotalIssue =
+  | {
+      code: 'estimate_inputs_missing';
+      missing: Array<'design_fill_time' | 'actual_fill_time' | 'flow_rate'>;
+      logs: number;
+      hours: number;
+    }
+  | {
+      code: 'meter_reading_missing' | 'meter_reading_unusable';
+      logs: number;
+      hours: number;
+    };
+
 @Injectable()
 export class DashboardService {
   constructor(
@@ -1158,6 +1172,39 @@ export class DashboardService {
         meterM3 == null && estimatedM3 == null
           ? null
           : (meterM3 ?? 0) + (estimatedM3 ?? 0);
+      // Why the total may be short: a site field the estimate needs is empty,
+      // or a metered-era log ran the pump but adds no meter volume.
+      const estimateMissingInputs: Array<
+        'design_fill_time' | 'actual_fill_time' | 'flow_rate'
+      > = [];
+      if (src.hourly.logs > 0 && estimatedM3 == null) {
+        if (!(designFill > 0)) estimateMissingInputs.push('design_fill_time');
+        if (!(actualFill > 0)) estimateMissingInputs.push('actual_fill_time');
+        if (!(flow > 0)) estimateMissingInputs.push('flow_rate');
+      }
+      const totalIssues: WaterTotalIssue[] = [];
+      if (estimateMissingInputs.length) {
+        totalIssues.push({
+          code: 'estimate_inputs_missing',
+          missing: estimateMissingInputs,
+          logs: src.hourly.logs,
+          hours: src.hourly.hours,
+        });
+      }
+      if (src.bulk.missingReadingLogs > 0) {
+        totalIssues.push({
+          code: 'meter_reading_missing',
+          logs: src.bulk.missingReadingLogs,
+          hours: src.bulk.missingReadingHours,
+        });
+      }
+      if (src.bulk.unusableReadingLogs > 0) {
+        totalIssues.push({
+          code: 'meter_reading_unusable',
+          logs: src.bulk.unusableReadingLogs,
+          hours: src.bulk.unusableReadingHours,
+        });
+      }
       const volumeBasis =
         src.bulk.logs > 0 && src.hourly.logs > 0
           ? 'mixed'
@@ -1198,19 +1245,27 @@ export class DashboardService {
         hourly_pump_hours_h: src.hourly.hours,
         hourly_days_logged: src.hourly.days,
         hourly_logs_count: src.hourly.logs,
-        // Meter averages use meter-era hours/days only.
+        // Meter averages use only the hours/days that added meter volume, so
+        // logs without a usable reading don't drag the average down.
         avg_m3_per_hour:
-          meterM3 != null && src.bulk.hours > 0
-            ? meterM3 / src.bulk.hours
+          meterM3 != null && src.bulk.meteredHours > 0
+            ? meterM3 / src.bulk.meteredHours
             : null,
         avg_m3_per_day_logged:
-          meterM3 != null && src.bulk.days > 0 ? meterM3 / src.bulk.days : null,
+          meterM3 != null && src.bulk.meteredDays > 0
+            ? meterM3 / src.bulk.meteredDays
+            : null,
         avg_hours_per_day_logged: src.days > 0 ? src.hours / src.days : null,
         pumping_efficiency: efficiency,
         /** η × Q × hours for logs before the cutover (or all, if no meter). */
         estimated_water_m3: estimatedM3,
         /** Estimate-era logs exist but η or flow rate is missing. */
-        estimate_inputs_missing: src.hourly.logs > 0 && estimatedM3 == null,
+        estimate_inputs_missing: estimateMissingInputs.length > 0,
+        /** Site fields the estimate needs that are empty or not above 0. */
+        estimate_missing_inputs: estimateMissingInputs,
+        /** True when some pumping in range adds no volume to the total. */
+        total_incomplete: totalIssues.length > 0,
+        total_issues: totalIssues,
         estimated_avg_daily_m3:
           estimatedM3 != null && src.hourly.days > 0
             ? estimatedM3 / src.hourly.days
@@ -1220,13 +1275,14 @@ export class DashboardService {
             ? estimatedM3 / src.hourly.hours
             : null,
         calculated_total_m3: calculatedTotalM3,
+        // Over the days/hours that added volume only (see total_issues).
         calculated_avg_daily_m3:
-          calculatedTotalM3 != null && src.days > 0
-            ? calculatedTotalM3 / src.days
+          calculatedTotalM3 != null && src.countedDays > 0
+            ? calculatedTotalM3 / src.countedDays
             : null,
         calculated_avg_hourly_m3:
-          calculatedTotalM3 != null && src.hours > 0
-            ? calculatedTotalM3 / src.hours
+          calculatedTotalM3 != null && src.countedHours > 0
+            ? calculatedTotalM3 / src.countedHours
             : null,
         volume_basis: volumeBasis,
       });

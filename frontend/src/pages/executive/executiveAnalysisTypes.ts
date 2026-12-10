@@ -9,6 +9,25 @@ export type ExecutiveScopeFilters = {
   dateTo: string;
 };
 
+export type WaterEstimateInput =
+  | "design_fill_time"
+  | "actual_fill_time"
+  | "flow_rate";
+
+/** One reason a site's water total leaves out some logged pumping. */
+export type WaterTotalIssue =
+  | {
+      code: "estimate_inputs_missing";
+      missing: WaterEstimateInput[];
+      logs: number;
+      hours: number;
+    }
+  | {
+      code: "meter_reading_missing" | "meter_reading_unusable";
+      logs: number;
+      hours: number;
+    };
+
 export type WaterSystemDetailRow = {
   water_system_id: string;
   unique_identifier?: string | null;
@@ -38,6 +57,11 @@ export type WaterSystemDetailRow = {
   hourly_logs_count?: number;
   /** Estimate-era logs exist but η or flow rate is missing on the site. */
   estimate_inputs_missing?: boolean;
+  /** Site fields the estimate needs that are empty. */
+  estimate_missing_inputs?: WaterEstimateInput[];
+  /** Some logged pumping in range adds no volume to the total. */
+  total_incomplete?: boolean;
+  total_issues?: WaterTotalIssue[];
   estimated_avg_daily_m3?: number | null;
   estimated_avg_hourly_m3?: number | null;
   /** Total volume in scope: meter sum or estimated (see volume_basis). */

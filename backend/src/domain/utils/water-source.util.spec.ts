@@ -116,7 +116,16 @@ describe('summarizeBySource', () => {
       days: 2,
       logs: 3,
       unmeteredLogs: 1,
+      meteredHours: 11,
+      meteredDays: 2,
+      missingReadingLogs: 1,
+      missingReadingHours: 1,
+      unusableReadingLogs: 0,
+      unusableReadingHours: 0,
     });
+    // b3 ran 1 h with no reading: left out of the counted hours.
+    expect(s.countedHours).toBe(20);
+    expect(s.countedDays).toBe(4);
     // hourly: 4 + 2 + 3 = 9 h → 0.5 × 10 × 9 = 45 m³ (h3's 40 m³ meter volume NOT added)
     expect(s.hourly).toEqual({ m3: 45, hours: 9, days: 3, logs: 3 });
     // 2026-03-15 is in both sides but counts once overall.
@@ -155,5 +164,57 @@ describe('summarizeBySource', () => {
         flowRate: null,
       }).hourly.m3,
     ).toBe(0);
+  });
+
+  it('missing η/Q: estimate days and hours are not counted', () => {
+    const s = summarizeBySource(logs, {
+      cutoverKey: C,
+      intervalVolumes: vols,
+      efficiency: null,
+      flowRate: 10,
+    });
+    expect(s.hourly.m3).toBeNull();
+    // Only b1 + b2 added volume: 11 h over 2 days.
+    expect(s.countedHours).toBe(11);
+    expect(s.countedDays).toBe(2);
+  });
+
+  it('missing η/Q with no pre-cutover pump hours: nothing is missing', () => {
+    const s = summarizeBySource(
+      [log('z', '2026-03-01', '08:00', 0), log('b1', '2026-03-15', '12:00', 5, 1100)],
+      { cutoverKey: C, intervalVolumes: vols, efficiency: null, flowRate: null },
+    );
+    expect(s.hourly.logs).toBe(1);
+    expect(s.hourly.m3).toBe(0);
+  });
+
+  it('a reading that gives no volume is reported, a 0-hour log is not', () => {
+    const s = summarizeBySource(
+      [
+        log('b1', '2026-03-15', '12:00', 5, 1100), // first reading, no volume
+        log('b2', '2026-03-16', '07:00', 6, 1250),
+        log('b4', '2026-03-17', '07:00', 0, 1250), // pump off: fine
+        log('b5', '2026-03-18', '07:00', 0), // pump off, no reading: fine
+      ],
+      { cutoverKey: C, intervalVolumes: { b2: 150 }, efficiency: 1, flowRate: 1 },
+    );
+    expect(s.bulk.m3).toBe(150);
+    expect(s.bulk.unusableReadingLogs).toBe(1);
+    expect(s.bulk.unusableReadingHours).toBe(5);
+    expect(s.bulk.missingReadingLogs).toBe(0);
+    expect(s.bulk.unmeteredLogs).toBe(1);
+    expect(s.countedHours).toBe(6);
+    expect(s.countedDays).toBe(1);
+  });
+
+  it('negative pump hours count as 0', () => {
+    const s = summarizeBySource([log('h1', '2026-03-01', '08:00', -3)], {
+      cutoverKey: null,
+      intervalVolumes: {},
+      efficiency: 1,
+      flowRate: 1,
+    });
+    expect(s.hourly.hours).toBe(0);
+    expect(s.hourly.m3).toBe(0);
   });
 });

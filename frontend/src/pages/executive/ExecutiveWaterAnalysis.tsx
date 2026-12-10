@@ -24,6 +24,7 @@ import AggregatedTotalsCard, {
 } from "./AggregatedTotalsCard";
 import {
   estimatedTotalM3,
+  isWaterTotalIncomplete,
   hasHourlyData,
   hasMeterData,
   meterTotalM3,
@@ -206,21 +207,32 @@ const ExecutiveWaterAnalysis = () => {
   const aggregatedTotals = useMemo<AggregatedTotal[]>(() => {
     let bulk = 0;
     let calculated = 0;
+    let bulkShort = 0;
+    let calcShort = 0;
+    let anyShort = 0;
     for (const row of rows) {
       bulk += meterTotalM3(row) ?? 0;
       calculated += estimatedTotalM3(row) ?? 0;
+      if (isWaterTotalIncomplete(row, "bulk")) bulkShort += 1;
+      if (isWaterTotalIncomplete(row, "hourly")) calcShort += 1;
+      if (isWaterTotalIncomplete(row, "all")) anyShort += 1;
     }
+    // Totals only add what could be counted: say so when sites leave some out.
+    const shortNote = (n: number) =>
+      n > 0
+        ? ` Incomplete: ${n} ${n === 1 ? "site leaves" : "sites leave"} out some pumping — filter "Total status" to see which.`
+        : "";
     const bulkTotal: AggregatedTotal = {
       label: "Total water supply (bulk meter)",
       value: bulk,
       unit: "m³",
-      hint: "Metered intervals from each site's bulk cutover onward.",
+      hint: `Metered intervals from each site's bulk cutover onward.${shortNote(bulkShort)}`,
     };
     const calcTotal: AggregatedTotal = {
       label: "Total calculated water supply (pump hours)",
       value: calculated,
       unit: "m³",
-      hint: "η × pump flow rate × pump hours — sites without a bulk meter, and days before a site's bulk cutover.",
+      hint: `η × pump flow rate × pump hours — sites without a bulk meter, and days before a site's bulk cutover.${shortNote(calcShort)}`,
     };
     if (source === "bulk") return [{ ...bulkTotal, emphasis: true }];
     if (source === "hourly") return [{ ...calcTotal, emphasis: true }];
@@ -231,7 +243,7 @@ const ExecutiveWaterAnalysis = () => {
         label: "Total aggregated water supply",
         value: bulk + calculated,
         unit: "m³",
-        hint: "Bulk meter + calculated. Each log uses one source, so no date is counted twice.",
+        hint: `Bulk meter + calculated. Each log uses one source, so no date is counted twice.${shortNote(anyShort)}`,
         emphasis: true,
       },
     ];

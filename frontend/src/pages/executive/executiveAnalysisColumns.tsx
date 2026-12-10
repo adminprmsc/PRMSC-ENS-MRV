@@ -13,11 +13,14 @@ import {
   estimatedAvgDailyM3,
   estimatedAvgHourlyM3,
   estimatedTotalM3,
+  estimateMissingLabel,
   hasHourlyData,
   hasMeterData,
+  isWaterTotalIncomplete,
   meterAvgDailyM3,
   meterAvgHourlyM3,
   meterTotalM3,
+  waterTotalIssuesText,
   waterVolumeBasisLabel,
   type WaterSourceFilter,
 } from "./waterAnalysisVolume";
@@ -47,6 +50,9 @@ function isBlank(v: unknown): boolean {
 }
 
 const NA = <span className="text-muted-foreground text-xs">N/A</span>;
+
+const INCOMPLETE_CHIP =
+  "inline-flex whitespace-nowrap rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300";
 
 function waterNumCell(v: unknown, fmt: (v: unknown) => string) {
   return isBlank(v) ? NA : <span className="tabular-nums">{fmt(v)}</span>;
@@ -222,10 +228,76 @@ export function useWaterAnalysisColumns(
             </>
           ),
         } satisfies DataGridColumnMeta,
-        cell: ({ row }) =>
-          volCell(calculatedTotalM3(row.original), fmtInt, "Meter + estimate"),
+        cell: ({ row }) => {
+          const total = calculatedTotalM3(row.original);
+          if (!isWaterTotalIncomplete(row.original, "all"))
+            return volCell(total, fmtInt, "Meter + estimate");
+          const why = waterTotalIssuesText(row.original, "all");
+          return (
+            <span
+              className="inline-flex items-center gap-1.5 whitespace-nowrap"
+              title={`Incomplete — ${why}`}
+            >
+              {total != null && Number.isFinite(total) ? (
+                <span className="tabular-nums">{fmtInt(total)}</span>
+              ) : null}
+              <span className={INCOMPLETE_CHIP}>Incomplete</span>
+            </span>
+          );
+        },
       });
     }
+
+    // Says whether the total covers all logged pumping, and if not, why.
+    // Text columns so the Excel export carries the same warning.
+    identity.push(
+      {
+        id: "total_status",
+        header: "Total status",
+        accessorFn: (row) =>
+          isWaterTotalIncomplete(row, source) ? "Incomplete" : "Complete",
+        meta: {
+          filterVariant: "select",
+          filterOptions: ["Complete", "Incomplete"],
+          headerInfo: (
+            <>
+              <p className="text-[13px] font-semibold">Is the total complete?</p>
+              <p className="opacity-90">
+                Incomplete means some pumping was logged but adds no water to
+                the total: the site is missing fill times or pump flow rate, or
+                a log after the bulk meter start has no usable meter reading.
+                The total shown is what could be counted.
+              </p>
+            </>
+          ),
+        } satisfies DataGridColumnMeta,
+        cell: ({ getValue }) =>
+          getValue() === "Incomplete" ? (
+            <span className={INCOMPLETE_CHIP}>Incomplete</span>
+          ) : (
+            <span className="text-xs text-muted-foreground">Complete</span>
+          ),
+      },
+      {
+        id: "total_missing_data",
+        header: "Not counted",
+        accessorFn: (row) => waterTotalIssuesText(row, source),
+        meta: none,
+        cell: ({ getValue }) => {
+          const v = String(getValue() ?? "");
+          return v ? (
+            <span
+              className="block max-w-[22rem] truncate text-xs text-amber-800 dark:text-amber-300"
+              title={v}
+            >
+              {v}
+            </span>
+          ) : (
+            <span className="text-xs text-muted-foreground">—</span>
+          );
+        },
+      },
+    );
 
     const hourly: WaterCol[] = showHourly
       ? [
@@ -238,9 +310,9 @@ export function useWaterAnalysisColumns(
               row.original.estimate_inputs_missing ? (
                 <span
                   className="whitespace-nowrap text-xs font-medium text-amber-700 dark:text-amber-400"
-                  title="Pump hours were logged before the bulk meter, but the site has no design/actual fill time or flow rate, so they can't be estimated. Add them on the water system."
+                  title={`${waterTotalIssuesText(row.original, "hourly")}. Add it on the water system.`}
                 >
-                  Needs fill times
+                  {estimateMissingLabel(row.original)}
                 </span>
               ) : (
                 volCell(estimatedTotalM3(row.original), fmtInt, "η × flow × pump hours (before bulk cutover)")
@@ -749,6 +821,12 @@ export function waterSystemDetailFields(row: WaterSystemDetailRow) {
     {
       label: "Volume basis",
       value: waterVolumeBasisLabel(row),
+    },
+    {
+      label: "Total status",
+      value: isWaterTotalIncomplete(row)
+        ? `Incomplete — ${waterTotalIssuesText(row)}`
+        : "Complete",
     },
     ...ohrFields,
     ...meterFields,
