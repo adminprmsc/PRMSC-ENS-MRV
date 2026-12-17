@@ -35,7 +35,8 @@ export class SolarEnergyLoggingMonthly {
 
   /**
    * 'green' = net-metering log; 'pre_green' = back-dated month before the green
-   * meter (units consumed peak/off-peak in import_*, export/net NULL).
+   * meter (units consumed in import_*: peak/off-peak, or a single total in
+   * import_off_peak with import_peak NULL; export/net NULL).
    * See domain/constants/solar-meter-phase.rules.ts.
    */
   @Column({

@@ -695,7 +695,7 @@ const SolarSystemForm = () => {
                 </div>
                 <FieldDescription>
                   {noGreenMeter
-                    ? 'Monthly logs will be "Before green meter" (units consumed peak / off-peak) until you mark the green meter as installed from Edit site.'
+                    ? 'Monthly logs will be "Before green meter" (units consumed, as peak / off-peak or a single total) until you mark the green meter as installed from Edit site.'
                     : hasGreenMeter
                       ? "PV, inverter and green meter details are required."
                       : "Choose No if the site is still on its old grid meter — you can mark the green meter installed later."}

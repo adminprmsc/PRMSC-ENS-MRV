@@ -312,16 +312,20 @@ export class TehsilManagerService {
   ): Record<string, unknown> {
     const phase: MeterPhase = record.meterPhase ?? 'green';
     if (phase === METER_PHASE_PRE_GREEN) {
-      const peak = record.importPeak ?? 0;
-      const offPeak = record.importOffPeak ?? 0;
+      // A single total is stored in import_off_peak with import_peak left null.
+      const split =
+        record.importPeak !== null && record.importPeak !== undefined;
+      const total = split
+        ? (record.importPeak ?? 0) + (record.importOffPeak ?? 0)
+        : (record.importOffPeak ?? 0);
       return {
         meter_phase: phase,
-        tou_required: true,
-        units_consumed_peak: record.importPeak,
-        units_consumed_off_peak: record.importOffPeak,
-        units_consumed_total: peak + offPeak,
+        tou_required: split,
+        units_consumed_peak: split ? record.importPeak : null,
+        units_consumed_off_peak: split ? record.importOffPeak : null,
+        units_consumed_total: total,
         export_total: null,
-        import_total: peak + offPeak,
+        import_total: total,
         net_total: null,
       };
     }

@@ -102,7 +102,13 @@ export function GreenMeterBaselineCard({
                   <Stat
                     label="Total consumed"
                     value={kwh(s.preGreen.total)}
-                    sub={`Peak ${kwh(s.preGreen.peak)} · Off-peak ${kwh(s.preGreen.offPeak)}`}
+                    sub={
+                      Math.abs(
+                        s.preGreen.peak + s.preGreen.offPeak - s.preGreen.total,
+                      ) < 0.01
+                        ? `Peak ${kwh(s.preGreen.peak)} · Off-peak ${kwh(s.preGreen.offPeak)}`
+                        : "Includes bills logged as a single total"
+                    }
                   />
                 </div>
               )}

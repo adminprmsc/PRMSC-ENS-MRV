@@ -666,7 +666,9 @@ export function useSolarAnalysisColumns(): Array<
                 was installed.
               </p>
               <ul className="space-y-1 border-t border-background/15 pt-2 opacity-90">
-                <li>• Peak + off-peak units, from the electricity bill</li>
+                <li>
+                  • Peak + off-peak, or a single total, from the electricity bill
+                </li>
                 <li>• Nothing was exported in these months</li>
                 <li>• Small text: months logged in the selected period</li>
               </ul>
@@ -922,7 +924,15 @@ export function solarSystemDetailFields(row: SolarSystemDetailRow) {
           },
           {
             label: "Before green meter — consumed",
-            value: `${fmtInt(row.pre_green_consumed_kwh)} kWh (peak ${fmtInt(row.pre_green_consumed_peak_kwh)} · off-peak ${fmtInt(row.pre_green_consumed_off_peak_kwh)})`,
+            value: (() => {
+              const total = Number(row.pre_green_consumed_kwh ?? 0);
+              const peak = Number(row.pre_green_consumed_peak_kwh ?? 0);
+              const off = Number(row.pre_green_consumed_off_peak_kwh ?? 0);
+              const splitCoversTotal = Math.abs(peak + off - total) < 0.5;
+              return splitCoversTotal
+                ? `${fmtInt(total)} kWh (peak ${fmtInt(peak)} · off-peak ${fmtInt(off)})`
+                : `${fmtInt(total)} kWh`;
+            })(),
           },
           {
             label: "Before green meter — avg / month",

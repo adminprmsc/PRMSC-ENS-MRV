@@ -98,7 +98,7 @@ export function phaseWindowHint(w: PhaseWindow): string {
     case "after_green_meter":
       return `Green meter connected ${g} — this month uses the green meter (import / export / net).`;
     case "no_green_meter":
-      return "This site has no green meter yet — only units consumed (peak / off-peak) are recorded. Mark the green meter as installed on the site once it is fitted.";
+      return "This site has no green meter yet — only units consumed are recorded. If the bill has no peak and off-peak split, log a single total. Mark the green meter as installed on the site once it is fitted.";
     case "green_meter_month":
       return `Green meter connected during ${g} — choose which bill this month's figures come from.`;
     default:
@@ -165,15 +165,21 @@ const n0 = (v: number | null | undefined) => (Number.isFinite(Number(v)) ? Numbe
 
 /** Roll monthly logs up into a before/after-green-meter comparison. */
 export function summarizePhases(logs: PhaseLogLike[]): PhaseSummary {
-  let pm = 0, pk = 0, op = 0;
+  let pm = 0, pk = 0, op = 0, consumed = 0;
   let gm = 0, gi = 0, ge = 0;
   let first: YearMonth | null = null;
   let last: YearMonth | null = null;
   for (const l of logs) {
     if (l.meter_phase === "pre_green") {
       pm += 1;
-      pk += n0(l.import_peak);
-      op += n0(l.import_off_peak);
+      // A single total is stored in import_off_peak with import_peak left null.
+      // Keep it in the baseline total, and out of the peak / off-peak split.
+      const split = l.import_peak !== null && l.import_peak !== undefined;
+      if (split) {
+        pk += n0(l.import_peak);
+        op += n0(l.import_off_peak);
+      }
+      consumed += n0(l.import_peak) + n0(l.import_off_peak);
       const ym = { year: l.year, month: l.month };
       if (!first || idx(ym) < idx(first)) first = ym;
       if (!last || idx(ym) > idx(last)) last = ym;
@@ -183,10 +189,10 @@ export function summarizePhases(logs: PhaseLogLike[]): PhaseSummary {
       ge += n0(l.export_peak) + n0(l.export_off_peak);
     }
   }
-  const preAvg = pm ? (pk + op) / pm : null;
+  const preAvg = pm ? consumed / pm : null;
   const gAvg = gm ? gi / gm : null;
   return {
-    preGreen: { months: pm, peak: pk, offPeak: op, total: pk + op, avgPerMonth: preAvg, first, last },
+    preGreen: { months: pm, peak: pk, offPeak: op, total: consumed, avgPerMonth: preAvg, first, last },
     green: {
       months: gm,
       importTotal: gi,

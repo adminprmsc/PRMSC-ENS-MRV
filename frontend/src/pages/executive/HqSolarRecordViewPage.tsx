@@ -170,9 +170,10 @@ export default function HqSolarRecordViewPage() {
                   label="Log type"
                   value={preGreen ? "Before green meter" : "Green meter"}
                 />
-                {preGreen ? null : (
-                  <DetailItem label="TOU billing" value={tou ? "Yes" : "No"} />
-                )}
+                <DetailItem
+                  label={preGreen ? "Separate peak/off-peak" : "TOU billing"}
+                  value={tou ? "Yes" : "No"}
+                />
                 <DetailItem
                   label="Last updated"
                   value={formatPakistanDateTime(record.updated_at) || "—"}
@@ -192,23 +193,34 @@ export default function HqSolarRecordViewPage() {
                     Logged for a month before the green meter was installed —
                     units consumed only; nothing was exported.
                   </p>
-                  <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    <DetailItem
-                      label="Units consumed — peak"
-                      value={fmtNum(record.import_peak)}
-                    />
-                    <DetailItem
-                      label="Units consumed — off-peak"
-                      value={fmtNum(record.import_off_peak)}
-                    />
-                    <DetailItem
-                      label="Total consumed"
-                      value={fmtNum(
-                        Number(record.import_peak ?? 0) +
-                          Number(record.import_off_peak ?? 0),
-                      )}
-                    />
-                  </dl>
+                  {tou ? (
+                    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <DetailItem
+                        label="Units consumed — peak"
+                        value={fmtNum(record.import_peak)}
+                      />
+                      <DetailItem
+                        label="Units consumed — off-peak"
+                        value={fmtNum(record.import_off_peak)}
+                      />
+                      <DetailItem
+                        label="Total consumed"
+                        value={fmtNum(
+                          Number(record.import_peak ?? 0) +
+                            Number(record.import_off_peak ?? 0),
+                        )}
+                      />
+                    </dl>
+                  ) : (
+                    <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <DetailItem
+                        label="Total consumed"
+                        value={fmtNum(
+                          record.units_consumed_total ?? record.import_off_peak,
+                        )}
+                      />
+                    </dl>
+                  )}
                 </div>
               ) : tou ? (
                 <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

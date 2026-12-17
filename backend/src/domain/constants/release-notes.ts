@@ -41,6 +41,43 @@ export const DEFAULT_ANNOUNCE_DAYS = 30;
 
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
+    id: '2026-12-before-green-meter-total',
+    version: '2026.12.4',
+    date: '2026-12-17',
+    title: 'Before green meter: log a single total when the bill has no peak split',
+    category: 'enhancement',
+    audiences: [ADMIN, SUPER_ADMIN],
+    summary:
+      'A "Before green meter" monthly log can now be a single units-consumed total when the electricity bill does not list peak and off-peak separately.',
+    highlights: [
+      'The monthly log asks "Does this bill include separate peak/off-peak readings?" for before-green-meter months as well as green-meter months.',
+      'Yes keeps Units consumed — peak and off-peak. No shows only Total consumed.',
+      'Logs already saved with peak and off-peak stay that way.',
+    ],
+    training: [
+      {
+        title: 'Log a before-green-meter bill with no peak split (Tehsil Manager)',
+        steps: [
+          'Open Solar → Monthly logging → Add log and choose the site and month.',
+          'Leave the log type on Before green meter.',
+          'If the bill has no separate peak and off-peak, choose No.',
+          'Enter Total consumed from the bill, attach the bill, and save.',
+        ],
+      },
+    ],
+    numbersChange: [
+      'The before-green-meter baseline still counts every unit consumed. A single-total bill is included in full.',
+      'Peak and off-peak subtotals now count only bills that were logged with a split. A single-total bill is not added to either band.',
+    ],
+    links: {
+      [ADMIN]: {
+        label: 'Open Monthly logging',
+        path: '/tehsil/solar-monthly-logging',
+      },
+      [SUPER_ADMIN]: { label: 'Open Solar analysis', path: '/hq/solar' },
+    },
+  },
+  {
     id: '2026-12-mobile-app-publishing',
     version: '2026.12.3',
     date: '2026-12-07',

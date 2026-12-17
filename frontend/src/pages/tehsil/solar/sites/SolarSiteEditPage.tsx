@@ -751,7 +751,7 @@ export default function SolarSiteEditPage() {
                               ? "On Save the green meter date is cleared and only \"Before green meter\" logs are accepted. This is refused while any green meter log exists — delete those first."
                               : hasGreenMeter
                                 ? "Monthly logs follow the green meter connection date below."
-                                : "This site has no green meter yet, so monthly logs are \"Before green meter\" only (units consumed peak / off-peak)."}
+                                : "This site has no green meter yet, so monthly logs are \"Before green meter\" only (units consumed, as peak / off-peak or a single total)."}
                         </p>
                       </div>
                       <div className="flex shrink-0 flex-wrap gap-2">

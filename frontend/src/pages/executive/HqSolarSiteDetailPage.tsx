@@ -815,6 +815,45 @@ function BranchChips({ branch }: { branch: MonthBranch }) {
 function PreGreenRecordTable({ row }: { row: SolarMonthlySupplyListItem }) {
   const th =
     "px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground";
+  const split = row.tou_required !== false && row.import_peak != null;
+  const total =
+    row.units_consumed_total ??
+    Number(row.import_peak ?? 0) + Number(row.import_off_peak ?? 0);
+  if (!split) {
+    return (
+      <div className="p-3">
+        <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Units consumed (before green meter — nothing exported)
+        </p>
+        <div className="overflow-hidden rounded-md border border-border/70">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-border/70 bg-muted/40">
+                <th className={cn(th, "text-left")}>Band</th>
+                <th className={cn(th, "text-right")}>Consumed</th>
+                <th className={cn(th, "text-right")}>Export</th>
+                <th className={cn(th, "text-right")}>Net</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="px-2.5 py-2 text-xs font-semibold">Total</td>
+                <td className="px-2.5 py-2 text-right text-xs font-semibold tabular-nums">
+                  {fmtNum(total)}
+                </td>
+                <td className="px-2.5 py-2 text-right text-xs text-muted-foreground">
+                  n/a
+                </td>
+                <td className="px-2.5 py-2 text-right text-xs text-muted-foreground">
+                  n/a
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="p-3">
       <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">

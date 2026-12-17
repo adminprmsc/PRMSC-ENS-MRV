@@ -297,7 +297,12 @@ export default function SolarMonthlyLogging() {
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
                       {r.meter_phase === "pre_green" ? (
-                        <MeterPhaseBadge phase="pre_green" />
+                        <div className="flex flex-col items-start gap-1">
+                          <MeterPhaseBadge phase="pre_green" />
+                          <span className="text-[11px] text-muted-foreground">
+                            {r.tou_required === false ? "Total" : "Peak / off-peak"}
+                          </span>
+                        </div>
                       ) : r.tou_required === false ? (
                         "Total"
                       ) : (
@@ -306,12 +311,21 @@ export default function SolarMonthlyLogging() {
                     </TableCell>
                     <TableCell className="text-right tabular-nums text-sm">
                       {r.meter_phase === "pre_green" ? (
-                        <span title="Units consumed off-peak / peak">
-                          {formatNum(r.import_off_peak)} / {formatNum(r.import_peak)}
-                          <span className="block text-[11px] text-muted-foreground">
-                            consumed
+                        r.tou_required === false ? (
+                          <span title="Units consumed — no peak/off-peak split">
+                            {formatNum(r.units_consumed_total ?? r.import_off_peak)}
+                            <span className="block text-[11px] text-muted-foreground">
+                              consumed
+                            </span>
                           </span>
-                        </span>
+                        ) : (
+                          <span title="Units consumed off-peak / peak">
+                            {formatNum(r.import_off_peak)} / {formatNum(r.import_peak)}
+                            <span className="block text-[11px] text-muted-foreground">
+                              consumed
+                            </span>
+                          </span>
+                        )
                       ) : r.tou_required === false ? (
                         formatNum(r.import_total ?? r.import_off_peak)
                       ) : (

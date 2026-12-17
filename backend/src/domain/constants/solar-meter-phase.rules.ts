@@ -4,9 +4,10 @@
  *  green      Normal net-metering log (green meter installed): import, export
  *             and net, either peak/off-peak (TOU) or single totals.
  *  pre_green  Back-dated log for a month BEFORE the green meter was installed.
- *             Nothing could be exported, so only "units consumed" peak and
- *             off-peak are taken (stored in import_peak / import_off_peak);
- *             export_* and net_* are stored as NULL.
+ *             Nothing could be exported, so only "units consumed" is taken:
+ *             peak and off-peak (import_peak / import_off_peak) or a single
+ *             total (import_off_peak, import_peak NULL). export_* and net_*
+ *             are stored as NULL.
  *
  * Which phase a month may use is decided by the site's green meter
  * connection date (G):
@@ -252,8 +253,10 @@ export type NormalizedSolarLog =
  *
  * Accepted payload keys:
  *  meter_phase: 'green' | 'pre_green' (optional → window default)
- *  pre_green:   units_consumed_peak / units_consumed_off_peak
- *               (aliases: import_peak / import_off_peak)
+ *  pre_green split: units_consumed_peak / units_consumed_off_peak
+ *                   (aliases: import_peak / import_off_peak)
+ *  pre_green total: units_consumed_total (alias: import_total);
+ *                   tou_required false — stored in import_off_peak, peak null
  *  green TOU:   export_/import_/net_ (off_peak, peak); tou_required: true
  *  green total: export_total / import_total / net_total; tou_required: false
  */
@@ -306,7 +309,7 @@ export function normalizeSolarLog(
     return {
       ok: false,
       error:
-        'This site has no green meter yet — only "before green meter" logs (units consumed peak / off-peak) are allowed. Mark the green meter as installed on the site first.',
+        'This site has no green meter yet — only "before green meter" logs (units consumed) are allowed. Mark the green meter as installed on the site first.',
     };
   }
   if (!window.allowed.includes(phase)) {
@@ -317,26 +320,12 @@ export function normalizeSolarLog(
       error:
         phase === METER_PHASE_PRE_GREEN
           ? `${formatYearMonth(ctx.period)} is after the green meter was connected (${when}) — use a green meter log (import / export / net)`
-          : `${formatYearMonth(ctx.period)} is before the green meter was connected (${when}) — only "before green meter" logs (units consumed peak / off-peak) are allowed`,
+          : `${formatYearMonth(ctx.period)} is before the green meter was connected (${when}) — only "before green meter" logs (units consumed) are allowed`,
     };
   }
 
   try {
     if (phase === METER_PHASE_PRE_GREEN) {
-      const peak = required(
-        kwh(
-          payload.units_consumed_peak ?? payload.import_peak,
-          'Units consumed (peak)',
-        ),
-        'Units consumed (peak)',
-      );
-      const offPeak = required(
-        kwh(
-          payload.units_consumed_off_peak ?? payload.import_off_peak,
-          'Units consumed (off-peak)',
-        ),
-        'Units consumed (off-peak)',
-      );
       for (const k of [
         'export_peak',
         'export_off_peak',
@@ -352,6 +341,60 @@ export function normalizeSolarLog(
           );
         }
       }
+      const present = (k: string) =>
+        payload[k] !== undefined && payload[k] !== null && payload[k] !== '';
+      const explicitTou = truthy(payload.tou_required);
+      const hasSplit = [
+        'units_consumed_peak',
+        'units_consumed_off_peak',
+        'import_peak',
+        'import_off_peak',
+      ].some(present);
+      const hasTotal = ['units_consumed_total', 'import_total'].some(present);
+      // Omitted tou_required keeps today's behaviour: peak + off-peak, unless
+      // the payload is only a single total.
+      const split =
+        explicitTou === false
+          ? false
+          : explicitTou === true
+            ? true
+            : !(hasTotal && !hasSplit);
+      if (!split) {
+        const total = required(
+          kwh(
+            payload.units_consumed_total ?? payload.import_total,
+            'Total consumed',
+          ),
+          'Total consumed',
+        );
+        return {
+          ok: true,
+          phase,
+          touRequired: false,
+          fields: {
+            exportOffPeak: null,
+            exportPeak: null,
+            importOffPeak: total,
+            importPeak: null,
+            netOffPeak: null,
+            netPeak: null,
+          },
+        };
+      }
+      const peak = required(
+        kwh(
+          payload.units_consumed_peak ?? payload.import_peak,
+          'Units consumed (peak)',
+        ),
+        'Units consumed (peak)',
+      );
+      const offPeak = required(
+        kwh(
+          payload.units_consumed_off_peak ?? payload.import_off_peak,
+          'Units consumed (off-peak)',
+        ),
+        'Units consumed (off-peak)',
+      );
       return {
         ok: true,
         phase,

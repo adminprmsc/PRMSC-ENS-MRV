@@ -1,5 +1,6 @@
 import { Gauge, History, Info, Lock } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import {
@@ -109,23 +110,89 @@ export function MeterPhaseSelector({
   );
 }
 
-/** Units consumed peak + off-peak for a month before the green meter. */
+/** Yes / No: does this bill list peak and off-peak separately? */
+export function PeakOffPeakQuestion({
+  value,
+  onChange,
+  disabled,
+  totalHint,
+}: {
+  value: "yes" | "no";
+  onChange: (v: "yes" | "no") => void;
+  disabled?: boolean;
+  /** What choosing No asks for, e.g. "total units consumed". */
+  totalHint: string;
+}) {
+  return (
+    <div className="rounded-xl border border-border/70 bg-card p-4">
+      <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <div>
+          <p className="text-sm font-semibold">
+            Does this bill include separate peak/off-peak readings?
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Choose <span className="font-semibold">Yes</span> when the bill has
+            separate peak and off-peak values. Choose{" "}
+            <span className="font-semibold">No</span> to log only {totalHint}.
+          </p>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="Does this bill include separate peak/off-peak readings?"
+          className="inline-flex w-fit overflow-hidden rounded-lg border"
+        >
+          <Button
+            type="button"
+            role="radio"
+            aria-checked={value === "yes"}
+            variant={value === "yes" ? "default" : "ghost"}
+            className="rounded-none px-5"
+            onClick={() => onChange("yes")}
+            disabled={disabled}
+          >
+            Yes
+          </Button>
+          <Button
+            type="button"
+            role="radio"
+            aria-checked={value === "no"}
+            variant={value === "no" ? "default" : "ghost"}
+            className="rounded-none px-5"
+            onClick={() => onChange("no")}
+            disabled={disabled}
+          >
+            No
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Units consumed for a month before the green meter. */
 export function PreGreenConsumptionFields({
+  split,
   peak,
   offPeak,
+  total,
   onPeak,
   onOffPeak,
+  onTotal,
   inputClassName,
   disabled,
 }: {
+  /** true = peak and off-peak; false = a single total. */
+  split: boolean;
   peak: string;
   offPeak: string;
+  total: string;
   onPeak: (v: string) => void;
   onOffPeak: (v: string) => void;
+  onTotal: (v: string) => void;
   inputClassName?: string;
   disabled?: boolean;
 }) {
-  const total = num(peak) + num(offPeak);
+  const computed = num(peak) + num(offPeak);
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
@@ -135,44 +202,64 @@ export function PreGreenConsumptionFields({
           Enter only the units consumed from the electricity bill.
         </p>
       </div>
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium">Units consumed — peak (kWh)</span>
-          <Input
-            id="units-consumed-peak"
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
-            className={inputClassName}
-            value={peak}
-            onChange={(e) => onPeak(e.target.value)}
-            placeholder="0"
-            disabled={disabled}
-          />
-        </label>
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium">Units consumed — off-peak (kWh)</span>
-          <Input
-            id="units-consumed-off-peak"
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step="0.01"
-            className={inputClassName}
-            value={offPeak}
-            onChange={(e) => onOffPeak(e.target.value)}
-            placeholder="0"
-            disabled={disabled}
-          />
-        </label>
-        <div className="space-y-1.5">
-          <span className="text-sm font-medium text-muted-foreground">Total consumed</span>
-          <p className="flex h-10 items-center rounded-md border border-dashed bg-muted/40 px-3 text-sm font-semibold tabular-nums">
-            {fmt(total)} kWh
-          </p>
+      {split ? (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+          <label className="space-y-1.5">
+            <span className="text-sm font-medium">Units consumed — peak (kWh)</span>
+            <Input
+              id="units-consumed-peak"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              className={inputClassName}
+              value={peak}
+              onChange={(e) => onPeak(e.target.value)}
+              placeholder="0"
+              disabled={disabled}
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="text-sm font-medium">Units consumed — off-peak (kWh)</span>
+            <Input
+              id="units-consumed-off-peak"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              className={inputClassName}
+              value={offPeak}
+              onChange={(e) => onOffPeak(e.target.value)}
+              placeholder="0"
+              disabled={disabled}
+            />
+          </label>
+          <div className="space-y-1.5">
+            <span className="text-sm font-medium text-muted-foreground">Total consumed</span>
+            <p className="flex h-10 items-center rounded-md border border-dashed bg-muted/40 px-3 text-sm font-semibold tabular-nums">
+              {fmt(computed)} kWh
+            </p>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+          <label className="space-y-1.5">
+            <span className="text-sm font-medium">Total consumed (kWh)</span>
+            <Input
+              id="units-consumed-total"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="0.01"
+              className={inputClassName}
+              value={total}
+              onChange={(e) => onTotal(e.target.value)}
+              placeholder="0"
+              disabled={disabled}
+            />
+          </label>
+        </div>
+      )}
     </div>
   );
 }

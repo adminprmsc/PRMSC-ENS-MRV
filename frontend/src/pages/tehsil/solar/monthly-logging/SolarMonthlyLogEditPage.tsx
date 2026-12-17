@@ -43,6 +43,7 @@ import type { SolarMonthlySupplyRecordDetail } from "../../../../types/api";
 import { useLocationCatalog } from "../../../../hooks/useLocationCatalog";
 import {
   MeterPhaseSelector,
+  PeakOffPeakQuestion,
   PreGreenConsumptionFields,
 } from "../../../../components/solar/MeterPhaseFields";
 import {
@@ -122,6 +123,7 @@ export default function SolarMonthlyLogEditPage() {
   const [meterPhase, setMeterPhase] = useState<MeterPhase>("green");
   const [consumedPeak, setConsumedPeak] = useState("");
   const [consumedOffPeak, setConsumedOffPeak] = useState("");
+  const [consumedTotal, setConsumedTotal] = useState("");
   const [remarks, setRemarks] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -190,6 +192,12 @@ export default function SolarMonthlyLogEditPage() {
         setConsumedOffPeak(
           rec.units_consumed_off_peak != null
             ? String(rec.units_consumed_off_peak)
+            : "",
+        );
+        setConsumedTotal(
+          rec.units_consumed_total != null &&
+            String(rec.units_consumed_total) !== ""
+            ? String(rec.units_consumed_total)
             : "",
         );
         setExportOffPeak(
@@ -292,10 +300,12 @@ export default function SolarMonthlyLogEditPage() {
     }
     const fieldErrors =
       meterPhase === "pre_green"
-        ? [
-            kwhError(consumedPeak, "Units consumed (peak)"),
-            kwhError(consumedOffPeak, "Units consumed (off-peak)"),
-          ]
+        ? touRequired === "yes"
+          ? [
+              kwhError(consumedPeak, "Units consumed (peak)"),
+              kwhError(consumedOffPeak, "Units consumed (off-peak)"),
+            ]
+          : [kwhError(consumedTotal, "Total consumed")]
         : touRequired === "yes"
           ? [
               kwhError(exportOffPeak, "Export (off-peak)"),
@@ -355,8 +365,11 @@ export default function SolarMonthlyLogEditPage() {
         meterPhase === "pre_green"
           ? {
               meter_phase: "pre_green",
-              units_consumed_peak: consumedPeak,
-              units_consumed_off_peak: consumedOffPeak,
+              tou_required: touRequired === "yes",
+              units_consumed_peak: touRequired === "yes" ? consumedPeak : null,
+              units_consumed_off_peak:
+                touRequired === "yes" ? consumedOffPeak : null,
+              units_consumed_total: touRequired === "no" ? consumedTotal : null,
               remarks: remarks.trim() || null,
             }
           : {
@@ -384,6 +397,40 @@ export default function SolarMonthlyLogEditPage() {
 
       setRecord((prev) => {
         if (!prev) return prev;
+        const remarksNext = remarks.trim() ? remarks.trim() : null;
+        const evidence = imagePath
+          ? imagePath
+          : prev.electricity_bill_image_url ?? null;
+        const updatedAt = res.updated_at ?? prev.updated_at ?? null;
+        if (meterPhase === "pre_green") {
+          const split = touRequired === "yes";
+          const peak = split ? Number.parseFloat(consumedPeak) : null;
+          const offPeak = split ? Number.parseFloat(consumedOffPeak) : null;
+          const total = split
+            ? (Number.isFinite(peak) ? peak! : 0) +
+              (Number.isFinite(offPeak) ? offPeak! : 0)
+            : Number.parseFloat(consumedTotal);
+          return {
+            ...prev,
+            meter_phase: "pre_green",
+            tou_required: split,
+            units_consumed_peak: peak,
+            units_consumed_off_peak: offPeak,
+            units_consumed_total: Number.isFinite(total) ? total : null,
+            import_peak: peak,
+            import_off_peak: split ? offPeak : Number.isFinite(total) ? total : null,
+            export_peak: null,
+            export_off_peak: null,
+            net_peak: null,
+            net_off_peak: null,
+            export_total: null,
+            import_total: Number.isFinite(total) ? total : null,
+            net_total: null,
+            remarks: remarksNext,
+            electricity_bill_image_url: evidence,
+            updated_at: updatedAt,
+          };
+        }
         const next: SolarMonthlySupplyRecordDetail = {
           ...prev,
           meter_phase: meterPhase,
@@ -408,11 +455,9 @@ export default function SolarMonthlyLogEditPage() {
           export_total: Number.parseFloat(exportTotal || exportOffPeak || "0"),
           import_total: Number.parseFloat(importTotal || importOffPeak || "0"),
           net_total: Number.parseFloat(netTotal || netOffPeak || "0"),
-          remarks: remarks.trim() ? remarks.trim() : null,
-          electricity_bill_image_url: imagePath
-            ? imagePath
-            : prev.electricity_bill_image_url ?? null,
-          updated_at: res.updated_at ?? prev.updated_at ?? null,
+          remarks: remarksNext,
+          electricity_bill_image_url: evidence,
+          updated_at: updatedAt,
         };
         return next;
       });
@@ -519,8 +564,8 @@ export default function SolarMonthlyLogEditPage() {
             <CardTitle>Energy & evidence</CardTitle>
             <CardDescription>
               Green meter months: peak/off-peak or total import/export/net.
-              Months before the green meter: units consumed only. Plus an
-              optional bill image.
+              Months before the green meter: peak/off-peak or a single total
+              of units consumed. Plus an optional bill image.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 pt-6">
@@ -531,52 +576,28 @@ export default function SolarMonthlyLogEditPage() {
               disabled={saving}
             />
 
-            {meterPhase === "green" ? (
-            <div className="rounded-xl border border-border/70 bg-card p-4">
-              <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                <div>
-                  <Label className="text-sm font-semibold">
-                    Does this bill include separate peak/off-peak readings?
-                  </Label>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Choose <span className="font-semibold">Yes</span> when the
-                    bill has separate peak and off-peak values. Choose{" "}
-                    <span className="font-semibold">No</span> to log only total
-                    import/export/net.
-                  </p>
-                </div>
-                <div className="inline-flex w-fit overflow-hidden rounded-lg border">
-                  <Button
-                    type="button"
-                    variant={touRequired === "yes" ? "default" : "ghost"}
-                    className="rounded-none px-5"
-                    onClick={() => setTouRequired("yes")}
-                    disabled={saving}
-                  >
-                    Yes
-                  </Button>
-                  <Button
-                    type="button"
-                    variant={touRequired === "no" ? "default" : "ghost"}
-                    className="rounded-none px-5"
-                    onClick={() => setTouRequired("no")}
-                    disabled={saving}
-                  >
-                    No
-                  </Button>
-                </div>
-              </div>
-            </div>
-            ) : null}
+            <PeakOffPeakQuestion
+              value={touRequired}
+              onChange={setTouRequired}
+              disabled={saving}
+              totalHint={
+                meterPhase === "pre_green"
+                  ? "total units consumed"
+                  : "total import, export, and net"
+              }
+            />
 
             <div className="grid gap-4 sm:grid-cols-2">
               {meterPhase === "pre_green" ? (
                 <div className="sm:col-span-2">
                   <PreGreenConsumptionFields
+                    split={touRequired === "yes"}
                     peak={consumedPeak}
                     offPeak={consumedOffPeak}
+                    total={consumedTotal}
                     onPeak={setConsumedPeak}
                     onOffPeak={setConsumedOffPeak}
+                    onTotal={setConsumedTotal}
                     disabled={saving}
                   />
                 </div>

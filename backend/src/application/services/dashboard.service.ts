@@ -1356,11 +1356,11 @@ export class DashboardService {
         'pre_green_consumed_kwh',
       )
       .addSelect(
-        `SUM(CASE WHEN log.meter_phase = 'pre_green' THEN COALESCE(log.import_off_peak, 0) ELSE 0 END)`,
+        `SUM(CASE WHEN log.meter_phase = 'pre_green' AND log.import_peak IS NOT NULL THEN COALESCE(log.import_off_peak, 0) ELSE 0 END)`,
         'pre_green_consumed_off_peak_kwh',
       )
       .addSelect(
-        `SUM(CASE WHEN log.meter_phase = 'pre_green' THEN COALESCE(log.import_peak, 0) ELSE 0 END)`,
+        `SUM(CASE WHEN log.meter_phase = 'pre_green' AND log.import_peak IS NOT NULL THEN COALESCE(log.import_peak, 0) ELSE 0 END)`,
         'pre_green_consumed_peak_kwh',
       )
       // tou_required is not a DB column — derive from peak fields (green logs)

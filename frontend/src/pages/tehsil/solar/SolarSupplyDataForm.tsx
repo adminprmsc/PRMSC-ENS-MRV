@@ -65,6 +65,7 @@ import {
 import { useLocationCatalog } from "../../../hooks/useLocationCatalog";
 import {
   MeterPhaseSelector,
+  PeakOffPeakQuestion,
   PreGreenConsumptionFields,
 } from "../../../components/solar/MeterPhaseFields";
 import {
@@ -133,6 +134,7 @@ type SolarSupplyRow = {
   meter_phase?: MeterPhase | null;
   units_consumed_peak?: string | number | null;
   units_consumed_off_peak?: string | number | null;
+  units_consumed_total?: string | number | null;
   tou_required?: boolean | null;
   export_off_peak?: string | number | null;
   export_peak?: string | number | null;
@@ -219,6 +221,7 @@ const SolarSupplyDataForm = () => {
   const [meterPhase, setMeterPhase] = useState<MeterPhase>("green");
   const [consumedPeak, setConsumedPeak] = useState("");
   const [consumedOffPeak, setConsumedOffPeak] = useState("");
+  const [consumedTotal, setConsumedTotal] = useState("");
   const [remarks, setRemarks] = useState("");
   const [attachment, setAttachment] = useState<File | null>(null);
   const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
@@ -416,6 +419,7 @@ const SolarSupplyDataForm = () => {
         meter_phase?: MeterPhase | null;
         units_consumed_peak?: number | string | null;
         units_consumed_off_peak?: number | string | null;
+        units_consumed_total?: number | string | null;
         tou_required?: boolean | null;
         export_off_peak?: number | string | null;
         export_peak?: number | string | null;
@@ -458,6 +462,12 @@ const SolarSupplyDataForm = () => {
       setConsumedOffPeak(
         rec.units_consumed_off_peak != null
           ? String(rec.units_consumed_off_peak)
+          : "",
+      );
+      setConsumedTotal(
+        rec.units_consumed_total != null &&
+          String(rec.units_consumed_total) !== ""
+          ? String(rec.units_consumed_total)
           : "",
       );
       setExportOffPeak(
@@ -702,6 +712,12 @@ const SolarSupplyDataForm = () => {
               ? String(row.units_consumed_off_peak)
               : "",
           );
+          setConsumedTotal(
+            row.units_consumed_total != null &&
+              String(row.units_consumed_total) !== ""
+              ? String(row.units_consumed_total)
+              : "",
+          );
           setExportOffPeak(
             row.export_off_peak != null && String(row.export_off_peak) !== ""
               ? String(row.export_off_peak)
@@ -761,6 +777,7 @@ const SolarSupplyDataForm = () => {
           setTouRequired("yes");
           setConsumedPeak("");
           setConsumedOffPeak("");
+          setConsumedTotal("");
           setExportOffPeak("");
           setExportPeak("");
           setImportOffPeak("");
@@ -845,8 +862,11 @@ const SolarSupplyDataForm = () => {
     meterPhase === "pre_green"
       ? {
           meter_phase: "pre_green",
-          units_consumed_peak: consumedPeak,
-          units_consumed_off_peak: consumedOffPeak,
+          tou_required: touRequired === "yes",
+          units_consumed_peak: touRequired === "yes" ? consumedPeak : null,
+          units_consumed_off_peak:
+            touRequired === "yes" ? consumedOffPeak : null,
+          units_consumed_total: touRequired === "no" ? consumedTotal : null,
         }
       : {
           meter_phase: "green",
@@ -892,10 +912,12 @@ const SolarSupplyDataForm = () => {
     }
     const fieldErrors =
       meterPhase === "pre_green"
-        ? [
-            kwhError(consumedPeak, "Units consumed (peak)"),
-            kwhError(consumedOffPeak, "Units consumed (off-peak)"),
-          ]
+        ? touRequired === "yes"
+          ? [
+              kwhError(consumedPeak, "Units consumed (peak)"),
+              kwhError(consumedOffPeak, "Units consumed (off-peak)"),
+            ]
+          : [kwhError(consumedTotal, "Total consumed")]
         : touRequired === "yes"
           ? [
               kwhError(exportOffPeak, "Export (off-peak)"),
@@ -994,6 +1016,7 @@ const SolarSupplyDataForm = () => {
         setTouRequired("yes");
         setConsumedPeak("");
         setConsumedOffPeak("");
+        setConsumedTotal("");
         setExportOffPeak("");
         setExportPeak("");
         setImportOffPeak("");
@@ -1088,6 +1111,7 @@ const SolarSupplyDataForm = () => {
       setTouRequired("yes");
       setConsumedPeak("");
       setConsumedOffPeak("");
+      setConsumedTotal("");
       setExportOffPeak("");
       setExportPeak("");
       setImportOffPeak("");
@@ -1448,50 +1472,28 @@ const SolarSupplyDataForm = () => {
                 disabled={!selectedSystem}
               />
 
-              {meterPhase === "green" ? (
-              <div className="rounded-xl border border-border/70 bg-card p-4">
-                <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-                  <div>
-                    <p className="text-sm font-semibold">
-                      Does this bill include separate peak/off-peak readings?
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Choose <span className="font-semibold">Yes</span> when the bill has
-                      separate peak and off-peak values. Choose{" "}
-                      <span className="font-semibold">No</span> to log only total
-                      import/export/net.
-                    </p>
-                  </div>
-                  <div className="inline-flex w-fit overflow-hidden rounded-lg border">
-                    <Button
-                      type="button"
-                      variant={touRequired === "yes" ? "default" : "ghost"}
-                      className="rounded-none px-5"
-                      onClick={() => setTouRequired("yes")}
-                    >
-                      Yes
-                    </Button>
-                    <Button
-                      type="button"
-                      variant={touRequired === "no" ? "default" : "ghost"}
-                      className="rounded-none px-5"
-                      onClick={() => setTouRequired("no")}
-                    >
-                      No
-                    </Button>
-                  </div>
-                </div>
-              </div>
-              ) : null}
+              <PeakOffPeakQuestion
+                value={touRequired}
+                onChange={setTouRequired}
+                disabled={!selectedSystem}
+                totalHint={
+                  meterPhase === "pre_green"
+                    ? "total units consumed"
+                    : "total import, export, and net"
+                }
+              />
 
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
                 {meterPhase === "pre_green" ? (
                   <div className="col-span-full">
                     <PreGreenConsumptionFields
+                      split={touRequired === "yes"}
                       peak={consumedPeak}
                       offPeak={consumedOffPeak}
+                      total={consumedTotal}
                       onPeak={setConsumedPeak}
                       onOffPeak={setConsumedOffPeak}
+                      onTotal={setConsumedTotal}
                       inputClassName={inputClass}
                     />
                   </div>

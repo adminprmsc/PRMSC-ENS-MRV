@@ -132,6 +132,49 @@ describe('normalizeSolarLog — pre_green', () => {
     expect(r.ok && r.fields.importOffPeak).toBe(1200);
   });
 
+  it('a bill with no peak split stores the total and leaves peak empty', () => {
+    const r = normalizeSolarLog(
+      {
+        meter_phase: 'pre_green',
+        tou_required: false,
+        units_consumed_total: '1,450.5',
+      },
+      ctx,
+    );
+    expect(r).toEqual({
+      ok: true,
+      phase: 'pre_green',
+      touRequired: false,
+      fields: {
+        exportOffPeak: null,
+        exportPeak: null,
+        importOffPeak: 1450.5,
+        importPeak: null,
+        netOffPeak: null,
+        netPeak: null,
+      },
+    });
+  });
+
+  it('accepts import_total as the single-total alias', () => {
+    const r = normalizeSolarLog(
+      { meter_phase: 'pre_green', tou_required: 'no', import_total: 80 },
+      ctx,
+    );
+    expect(r.ok && r.touRequired).toBe(false);
+    expect(r.ok && r.fields.importOffPeak).toBe(80);
+    expect(r.ok && r.fields.importPeak).toBeNull();
+  });
+
+  it('rejects a total-only bill with no figure', () => {
+    const r = normalizeSolarLog(
+      { meter_phase: 'pre_green', tou_required: false },
+      ctx,
+    );
+    expect(r.ok).toBe(false);
+    expect(!r.ok && r.error).toContain('Total consumed is required');
+  });
+
   it('allows zeros (site idle) and blank/zero export fields', () => {
     const r = normalizeSolarLog(
       {
